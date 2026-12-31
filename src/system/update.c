@@ -91,16 +91,27 @@ int update_download(const char *url) {
     /* 清理旧文件 */
     update_cleanup();
 
-    /* 优先使用curl（更常见），失败再用wget */
-    int ret = run_command(output, sizeof(output), "curl", "-k", "-s", "-L",
-                          "--connect-timeout", "15", "--max-time", "300",
-                          "-o", UPDATE_ZIP_PATH, download_url, NULL);
-    if (ret != 0) {
-        ret = run_command(output, sizeof(output), "wget", "--no-check-certificate", "-q",
-                         "--timeout=30", "-O", UPDATE_ZIP_PATH, download_url, NULL);
-        if (ret != 0) {
-            return -1;
+    /* 先走进恩哥加速站；加速站不可用时自动回退原始 GitHub 地址。 */
+    const char *candidate_urls[2] = { download_url, url };
+    int ret = -1;
+
+    for (int i = 0; i < 2 && ret != 0; i++) {
+        if (i > 0 && strcmp(candidate_urls[0], candidate_urls[1]) == 0) {
+            continue;
         }
+
+        ret = run_command(output, sizeof(output), "curl", "-k", "-s", "-L",
+                          "--connect-timeout", "10", "--max-time", "180",
+                          "-o", UPDATE_ZIP_PATH, candidate_urls[i], NULL);
+        if (ret != 0) {
+            ret = run_command(output, sizeof(output), "wget", "--no-check-certificate", "-q",
+                             "--timeout=20", "--tries=1",
+                             "-O", UPDATE_ZIP_PATH, candidate_urls[i], NULL);
+        }
+    }
+
+    if (ret != 0) {
+        return -1;
     }
     
     /* 检查文件是否存在 */

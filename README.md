@@ -60,6 +60,8 @@ OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前�
   https://github.jinenge.us.kg/https://github.com/jinenge/UDX710-TOOLS/releases/download/V4.0.0/jinenge-udx710-v4.0.0-ota.zip
   ```
 
+  后端下载时会先尝试加速地址；如果加速域名不可解析或连接失败，会自动回退到原始 GitHub 地址。若 `github.jinenge.us.kg` 尚未配置 DNS 或反向代理，需要先在域名服务商添加解析并部署 GitHub 加速服务。
+
 - 新增/完善 WiFi 管理：2.4G/5G 名称、密码、信道、模式、开关和重启热点。
 - WiFi 名称支持用户自由自定义；修复状态定时刷新时把正在输入的 WiFi 名称或密码清空的问题。
 - 已连接 WiFi 设备支持名称备注、IP 地址、实时速率和 ARP 信息展示。
