@@ -18,10 +18,29 @@ const remarkDraft = ref('')
 const savingRemarkMac = ref('')
 let timer = null
 
+const DEFAULT_WIFI_SSID = 'jinenge.us.kg'
+const DEFAULT_WIFI_PASSWORD = 'password'
+
 const forms = reactive({
   '2g': { ssid: '', password: '', channel: '0', mode: 'n40' },
   '5g': { ssid: '', password: '', channel: '149', mode: 'n40' }
 })
+
+// 用户正在编辑的字段不能被 5 秒一次的状态轮询覆盖。
+const formDirty = reactive({
+  '2g': { ssid: false, password: false, channel: false, mode: false },
+  '5g': { ssid: false, password: false, channel: false, mode: false }
+})
+
+function markFieldDirty(band, field) {
+  formDirty[band][field] = true
+}
+
+function resetBandDirty(band) {
+  Object.keys(formDirty[band]).forEach((field) => {
+    formDirty[band][field] = false
+  })
+}
 
 const bandMeta = {
   '2g': {
@@ -88,10 +107,18 @@ function inferMode(band, map) {
 
 function syncForms(map) {
   for (const band of ['2g', '5g']) {
-    forms[band].ssid = map[`band_${band}_ssid`] || ''
-    forms[band].password = ''
-    forms[band].channel = map[`band_${band}_channel_cfg`] || (band === '5g' ? '149' : '0')
-    forms[band].mode = inferMode(band, map)
+    if (!formDirty[band].ssid) {
+      forms[band].ssid = map[`band_${band}_ssid`] || ''
+    }
+    if (!formDirty[band].password) {
+      forms[band].password = ''
+    }
+    if (!formDirty[band].channel) {
+      forms[band].channel = map[`band_${band}_channel_cfg`] || (band === '5g' ? '149' : '0')
+    }
+    if (!formDirty[band].mode) {
+      forms[band].mode = inferMode(band, map)
+    }
   }
 }
 
@@ -186,10 +213,46 @@ async function saveBand(band) {
       throw new Error(extractError(output))
     }
     success(`${bandMeta[band].title}已保存并重启`)
+    resetBandDirty(band)
     forms[band].password = ''
     await refresh(true)
   } catch (err) {
     error(err.message || '保存失败')
+    await refresh(true)
+  } finally {
+    savingBand.value = ''
+  }
+}
+
+function resetBandForm(band) {
+  resetBandDirty(band)
+  forms[band].password = ''
+  refresh(true)
+}
+
+async function resetDefaultWifi() {
+  const ok = await confirm({
+    title: '恢复默认 WiFi',
+    message: `将把 2.4G 和 5G 的 WiFi 名称都改为“${DEFAULT_WIFI_SSID}”，密码改为“${DEFAULT_WIFI_PASSWORD}”，5G 固定 149 信道。保存后无线会重启，当前设备需要重新连接，确定继续吗？`,
+    confirmText: '恢复默认并重启',
+    danger: true
+  })
+  if (!ok) return
+
+  savingBand.value = 'defaults'
+  try {
+    const output = await runWifi('reset-defaults', [])
+    if (output.includes('RESULT=FAIL') || !output.includes('RESULT=OK')) {
+      throw new Error(extractError(output))
+    }
+    success('默认 WiFi 已恢复，正在重启热点')
+    resetBandDirty('2g')
+    resetBandDirty('5g')
+    forms['2g'].password = ''
+    forms['5g'].password = ''
+    await refresh(true)
+  } catch (err) {
+    error(err.message || '恢复默认 WiFi 失败')
     await refresh(true)
   } finally {
     savingBand.value = ''
@@ -357,10 +420,16 @@ onUnmounted(() => {
         <h2 class="text-xl font-bold text-slate-900 dark:text-white">进恩哥 WiFi 管理</h2>
         <p class="mt-1 text-sm text-slate-500 dark:text-white/50">双频热点、信道、密码、客户端和连接速率</p>
       </div>
-      <button @click="refresh()" :disabled="loading"
-        class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 shadow-sm transition hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-white/70">
-        <i :class="['fas fa-rotate mr-1', loading ? 'fa-spin' : '']"></i>刷新
-      </button>
+      <div class="flex flex-wrap gap-2">
+        <button @click="resetDefaultWifi" :disabled="!!savingBand"
+          class="rounded-xl border border-rose-200 bg-rose-50 px-3 py-2 text-sm font-medium text-rose-600 shadow-sm transition hover:bg-rose-100 disabled:opacity-50 dark:border-rose-400/20 dark:bg-rose-500/10 dark:text-rose-300">
+          <i :class="['fas fa-rotate-left mr-1', savingBand === 'defaults' ? 'fa-spin' : '']"></i>恢复默认 WiFi
+        </button>
+        <button @click="refresh()" :disabled="loading"
+          class="rounded-xl border border-slate-200 bg-white px-3 py-2 text-sm font-medium text-slate-600 shadow-sm transition hover:border-indigo-300 hover:text-indigo-600 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-white/70">
+          <i :class="['fas fa-rotate mr-1', loading ? 'fa-spin' : '']"></i>刷新
+        </button>
+      </div>
     </div>
 
     <div v-for="band in ['2g', '5g']" :key="band"
@@ -423,15 +492,22 @@ onUnmounted(() => {
           </div>
 
           <div>
-            <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">WiFi 名称</label>
-            <input v-model="forms[band].ssid" maxlength="32" placeholder="输入 WiFi 名称"
+            <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">
+              WiFi 名称 <span class="text-xs">（可自定义，最多 32 个字符）</span>
+            </label>
+            <input v-model="forms[band].ssid" maxlength="32" :placeholder="`默认：${DEFAULT_WIFI_SSID}`"
+              @input="markFieldDirty(band, 'ssid')"
               class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/20 dark:border-white/10 dark:bg-white/10 dark:text-white">
           </div>
 
           <div>
-            <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">WiFi 密码 <span class="text-xs">（留空保持不变）</span></label>
+            <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">
+              WiFi 密码 <span class="text-xs">（留空保持不变；默认密码 {{ DEFAULT_WIFI_PASSWORD }}）</span>
+            </label>
             <div class="relative">
-              <input :type="showPassword[band] ? 'text' : 'password'" v-model="forms[band].password" maxlength="63" placeholder="至少 8 位"
+              <input :type="showPassword[band] ? 'text' : 'password'" v-model="forms[band].password" maxlength="63"
+                :placeholder="`留空不修改；默认：${DEFAULT_WIFI_PASSWORD}`"
+                @input="markFieldDirty(band, 'password')"
                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-11 font-mono text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/20 dark:border-white/10 dark:bg-white/10 dark:text-white">
               <button type="button" @click="showPassword[band] = !showPassword[band]"
                 class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-indigo-500">
@@ -443,14 +519,14 @@ onUnmounted(() => {
           <div class="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <div>
               <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">信道</label>
-              <select v-model="forms[band].channel"
+              <select v-model="forms[band].channel" @change="markFieldDirty(band, 'channel')"
                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-400 dark:border-white/10 dark:bg-white/10 dark:text-white">
                 <option v-for="item in bandMeta[band].channels" :key="item.value" :value="item.value">{{ item.label }}</option>
               </select>
             </div>
             <div>
               <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">无线模式</label>
-              <select v-model="forms[band].mode"
+              <select v-model="forms[band].mode" @change="markFieldDirty(band, 'mode')"
                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-400 dark:border-white/10 dark:bg-white/10 dark:text-white">
                 <option v-for="item in bandMeta[band].modes" :key="item.value" :value="item.value">{{ item.label }}</option>
               </select>
@@ -461,6 +537,10 @@ onUnmounted(() => {
             class="w-full rounded-xl bg-gradient-to-r from-indigo-500 to-violet-500 px-4 py-3 text-sm font-bold text-white shadow-lg shadow-indigo-200 transition hover:brightness-110 disabled:opacity-60 dark:shadow-black/20">
             <i :class="['fas fa-floppy-disk mr-2', savingBand === band ? 'fa-spin' : '']"></i>
             {{ savingBand === band ? '正在保存并重启...' : '保存并重启热点' }}
+          </button>
+          <button type="button" @click="resetBandForm(band)" :disabled="!!savingBand"
+            class="w-full rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-600 transition hover:bg-slate-50 disabled:opacity-50 dark:border-white/10 dark:bg-white/5 dark:text-white/70">
+            <i class="fas fa-rotate-left mr-2"></i>放弃未保存修改并读取当前配置
           </button>
 
           <button v-if="band === '5g'" @click="tryNss2" :disabled="savingBand === '5g-nss'"

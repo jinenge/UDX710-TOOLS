@@ -5,6 +5,46 @@
 - 官网：<https://jinenge.us.kg>
 - 源码仓库：<https://github.com/jinenge/UDX710-TOOLS>
 - 更新发布：<https://github.com/jinenge/UDX710-TOOLS/releases>
+- GitHub 加速下载：<https://github.jinenge.us.kg>
+
+## 默认账号与 WiFi 参数
+
+### 后台登录
+
+| 项目 | 默认值 |
+| --- | --- |
+| 后台地址 | <http://192.168.1.1/> |
+| 登录密码 | `admin` |
+| 用户名 | 本控制台只有密码输入框，没有独立用户名；如页面或系统要求填写账号，可输入 `admin`，后端实际只校验密码 |
+
+后台密码在**首次初始化数据库、且数据库中没有 `auth_password_hash` 时**自动设置为 `admin`。
+
+> 注意：OTA 更新包只替换后台程序和页面，不会删除或覆盖现有 `6677.db`。如果你的设备以前已经修改过后台密码，升级后仍使用原密码；只有全新初始化、数据库被删除，或主动执行密码重置后，才会恢复为 `admin`。
+
+忘记后台密码时，可在设备终端或 Web 终端执行：
+
+```sh
+cd /home/root/6677
+HASH=$(printf '%s' 'admin' | sha256sum | awk '{print $1}')
+sqlite3 6677.db "DELETE FROM config WHERE key='auth_password_hash'; INSERT INTO config(key,value) VALUES('auth_password_hash','$HASH'); DELETE FROM auth_tokens;"
+```
+
+执行后使用密码 `admin` 登录，所有已登录 Token 会被清除。
+
+### 默认 WiFi
+
+| 项目 | 默认值 |
+| --- | --- |
+| 2.4G WiFi 名称 | `jinenge.us.kg` |
+| 5G WiFi 名称 | `jinenge.us.kg` |
+| WiFi 密码 | `password` |
+| 2.4G 信道 | 自动信道（脚本默认 `0`） |
+| 5G 信道 | `149` |
+| 无线模式 | 802.11n / 40MHz（稳定模式） |
+
+`password` 只有 8 位，仅用于首次初始化或恢复默认，进入后台后请尽快修改为自己的强密码。
+
+OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前正在使用的 WiFi 名称和密码**。升级后如需立即恢复上述默认 WiFi，请进入“WiFi 管理”页面，点击“恢复默认 WiFi”；也可以在页面中分别修改 2.4G 和 5G 的名称、密码、信道与模式。
 
 ## V4.0.0 更新内容
 
@@ -12,8 +52,16 @@
 - 默认进入“系统监控”，刷新后不再停留在旧的 Hash 页面。
 - 版本号统一为 `V4.0.0`。
 - “检查更新”改为读取本仓库 GitHub Releases，支持 `V4.0.1`、`4.0.10` 等语义化版本比较。
-- 新增 GitHub Release 信息、更新说明、附件下载和 ZIP 更新包快捷使用。
+- 只有 GitHub Release 版本**高于当前版本**时，才显示新版本提示、Release 附件和远程更新地址模式。
+- 当前版本与最新 Release 相同时，只提示“已是最新版本”，不再显示可下载/可更新的远程地址；仍保留“本地文件”手动上传 OTA 的入口。
+- GitHub Release 下载地址会自动在前面拼接 `https://github.jinenge.us.kg/` 加速前缀，例如：
+
+  ```text
+  https://github.jinenge.us.kg/https://github.com/jinenge/UDX710-TOOLS/releases/download/V4.0.0/jinenge-udx710-v4.0.0-ota.zip
+  ```
+
 - 新增/完善 WiFi 管理：2.4G/5G 名称、密码、信道、模式、开关和重启热点。
+- WiFi 名称支持用户自由自定义；修复状态定时刷新时把正在输入的 WiFi 名称或密码清空的问题。
 - 已连接 WiFi 设备支持名称备注、IP 地址、实时速率和 ARP 信息展示。
 - 系统监控页底部入口改为“进恩哥系统官网”。
 - 顶部 Logo、标题、七彩炫酷主题和手机端自适应已适配。
@@ -37,7 +85,11 @@ Release 中的 `jinenge-udx710-v4.0.0-ota.zip` 是**管理后台 OTA 更新包**
 
 ### GitHub Releases 更新
 
-在“系统更新”页点击“检查更新”，页面会读取最新 Release。若 Release 中包含 ZIP 资产，可点击“使用 ZIP 更新包”，再执行安装。
+在“系统更新”页点击“检查更新”，页面会读取最新 Release：
+
+- 如果最新版本高于当前版本：显示新版本说明、ZIP 资产和远程下载地址，可点击“使用 ZIP 包更新”。
+- 如果版本相同：提示当前已是最新版本，不显示在线更新地址；如需重装，请使用“本地文件”上传 OTA ZIP。
+- 如果 GitHub 加速地址不可用，可改用“本地文件”上传已经下载好的 ZIP 包。
 
 ## 本地构建
 

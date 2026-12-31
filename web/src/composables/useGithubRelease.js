@@ -5,6 +5,17 @@ export const GITHUB_REPO = 'UDX710-TOOLS'
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`
 export const GITHUB_LATEST_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases/latest`
 export const GITHUB_RELEASES_API = `https://api.github.com/repos/${GITHUB_OWNER}/${GITHUB_REPO}/releases?per_page=10`
+export const GITHUB_DOWNLOAD_PROXY = 'https://github.jinenge.us.kg'
+
+// 路由器访问 GitHub Release 附件经常超时；下载地址统一走进恩哥加速站。
+export function accelerateGithubDownloadUrl(rawUrl) {
+  const url = String(rawUrl || '').trim()
+  if (!url) return ''
+  if (url.startsWith(`${GITHUB_DOWNLOAD_PROXY}/`)) return url
+
+  const isGithubDownload = /^https?:\/\/(?:github\.com|.*\.githubusercontent\.com|githubusercontent\.com)\//i.test(url)
+  return isGithubDownload ? `${GITHUB_DOWNLOAD_PROXY}/${url}` : url
+}
 
 export function normalizeVersion(version) {
   return String(version || '')
@@ -61,7 +72,8 @@ function normalizeRelease(release) {
       ? release.assets.map((asset) => ({
           name: asset.name,
           size: asset.size || 0,
-          downloadUrl: asset.browser_download_url,
+          downloadUrl: accelerateGithubDownloadUrl(asset.browser_download_url),
+          originalDownloadUrl: asset.browser_download_url || '',
           contentType: asset.content_type || ''
         }))
       : []

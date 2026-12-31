@@ -4,7 +4,7 @@ import { useI18n } from 'vue-i18n'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 import { useApi, authFetch } from '../composables/useApi'
-import { APP_VERSION, GITHUB_RELEASES_URL, checkAppUpdate } from '../composables/useGithubRelease'
+import { APP_VERSION, GITHUB_RELEASES_URL, accelerateGithubDownloadUrl, checkAppUpdate } from '../composables/useGithubRelease'
 
 const { t } = useI18n()
 const api = useApi()
@@ -94,7 +94,7 @@ function formatReleaseNotes(notes) {
 function useZipAsset(asset) {
   if (!asset?.downloadUrl) return
   updateMode.value = 'url'
-  updateUrl.value = asset.downloadUrl
+  updateUrl.value = accelerateGithubDownloadUrl(asset.downloadUrl)
   addLog(t('update.useZipUpdate') + ': ' + asset.name)
 }
 
@@ -115,6 +115,8 @@ async function checkUpdate() {
     if (data.no_release) {
       latestVersion.value = ''
       updateAvailable.value = false
+      updateMode.value = 'file'
+      updateUrl.value = ''
       addLog(t('update.noRelease'))
       addLog(t('update.noReleaseHint'))
       success(t('update.noRelease'))
@@ -125,13 +127,17 @@ async function checkUpdate() {
 
     if (data.has_update) {
       updateAvailable.value = true
-      updateUrl.value = data.url || ''
+      updateMode.value = 'url'
+      updateUrl.value = accelerateGithubDownloadUrl(data.url || '')
       addLog(t('update.foundNewVersion') + ': v' + data.latest_version)
       const notes = formatReleaseNotes(data.changelog)
       if (notes) addLog(t('update.updateContent') + ': ' + notes)
       success(t('update.foundNewVersion') + ' v' + data.latest_version)
     } else {
       updateAvailable.value = false
+      // 同版本不弹出远程更新地址，只保留手动上传本地 OTA 的入口。
+      updateMode.value = 'file'
+      updateUrl.value = ''
       addLog(t('update.alreadyLatest') + ': v' + data.current_version)
       success(t('update.alreadyLatest'))
     }
@@ -305,7 +311,7 @@ onMounted(() => {
         {{ releaseInfo.notes }}
       </div>
 
-      <div v-if="releaseInfo?.assets?.length" class="mt-3 flex flex-wrap gap-2">
+      <div v-if="updateAvailable && releaseInfo?.assets?.length" class="mt-3 flex flex-wrap gap-2">
         <a
           v-for="asset in releaseInfo.assets"
           :key="asset.downloadUrl"
@@ -334,9 +340,16 @@ onMounted(() => {
       </p>
     </div>
 
+    <!-- 同版本时不展示远程更新地址，只保留手动上传 OTA -->
+    <div v-if="!checking && releaseInfo && !updateAvailable"
+      class="mb-4 sm:mb-6 rounded-xl border border-emerald-200 bg-emerald-50/80 px-4 py-3 text-xs sm:text-sm text-emerald-700 dark:border-emerald-500/25 dark:bg-emerald-500/10 dark:text-emerald-300">
+      <i class="fas fa-circle-check mr-2"></i>
+      当前版本已是最新，不会显示在线更新地址。如确需重装，请选择“本地文件”上传 OTA ZIP 包。
+    </div>
+
     <!-- 更新模式切换 -->
     <div class="flex p-1 bg-slate-100 dark:bg-white/10 rounded-xl mb-4 sm:mb-6">
-      <button @click="updateMode = 'url'" :disabled="uploading || installing"
+      <button v-if="updateAvailable" @click="updateMode = 'url'" :disabled="uploading || installing"
         class="flex-1 py-2 sm:py-2.5 px-3 sm:px-4 rounded-lg text-xs sm:text-sm font-medium transition-all disabled:opacity-50"
         :class="updateMode === 'url' ? 'bg-white dark:bg-white/20 text-emerald-600 dark:text-emerald-400 shadow-sm' : 'text-slate-500 dark:text-white/50 hover:text-slate-700 dark:hover:text-white/70'">
         <i class="fas fa-link mr-1 sm:mr-2"></i>{{ $t('update.remoteUrl') }}
@@ -351,8 +364,8 @@ onMounted(() => {
 
     <!-- URL输入区域 / 文件上传区域 -->
     <Transition name="fade" mode="out-in">
-      <!-- URL输入区域 -->
-      <div v-if="updateMode === 'url'" key="url" class="mb-4 sm:mb-6">
+      <!-- URL输入区域：仅发现更高版本时显示 -->
+      <div v-if="updateAvailable && updateMode === 'url'" key="url" class="mb-4 sm:mb-6">
         <div class="relative">
           <div class="absolute left-3 sm:left-4 top-1/2 -translate-y-1/2 w-8 h-8 sm:w-10 sm:h-10 rounded-lg bg-emerald-500/10 flex items-center justify-center">
             <i class="fas fa-link text-emerald-500 text-sm sm:text-base"></i>
@@ -363,6 +376,7 @@ onMounted(() => {
         </div>
         <p class="mt-2 text-slate-500 dark:text-white/50 text-xs sm:text-sm">
           <i class="fas fa-info-circle mr-1"></i>{{ $t('update.enterDownloadUrl') }}
+          ；GitHub 下载地址会自动通过 <span class="font-mono">https://github.jinenge.us.kg</span> 加速。
         </p>
       </div>
 

@@ -7,6 +7,12 @@ RUN_DIR=/var/run/hostapd
 LOG_DIR=/tmp
 APP_DIR=/home/root/6677
 
+DEFAULT_WIFI_SSID="jinenge.us.kg"
+DEFAULT_WIFI_PASSWORD="password"
+DEFAULT_2G_CHANNEL="0"
+DEFAULT_5G_CHANNEL="149"
+DEFAULT_WIFI_MODE="n40"
+
 norm_band() {
     case "$1" in
         2.4|2.4G|2g|2G) echo 2g ;;
@@ -577,6 +583,25 @@ do_restart() {
     fi
 }
 
+do_reset_defaults() {
+    echo "正在恢复默认 WiFi：${DEFAULT_WIFI_SSID}"
+    if ! do_save 2g "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_PASSWORD" "$DEFAULT_2G_CHANNEL" "$DEFAULT_WIFI_MODE"; then
+        echo "RESULT=FAIL"
+        echo "ERROR=2.4G 默认配置恢复失败"
+        return 1
+    fi
+    sleep 2
+    if ! do_save 5g "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_PASSWORD" "$DEFAULT_5G_CHANNEL" "$DEFAULT_WIFI_MODE"; then
+        echo "RESULT=FAIL"
+        echo "ERROR=5G 默认配置恢复失败"
+        return 1
+    fi
+    echo "RESULT=OK"
+    echo "DEFAULT_SSID=$DEFAULT_WIFI_SSID"
+    echo "DEFAULT_PASSWORD=$DEFAULT_WIFI_PASSWORD"
+    echo "DEFAULT_5G_CHANNEL=$DEFAULT_5G_CHANNEL"
+}
+
 do_nss() {
     action="$1"
     b=5g
@@ -606,6 +631,7 @@ case "$1" in
     status) emit_status ;;
     clients) emit_clients ;;
     save) shift; do_save "$@" ;;
+    reset-defaults) do_reset_defaults ;;
     enable) shift; do_enable "$@" ;;
     disable) shift; do_disable "$@" ;;
     restart) shift; do_restart "$@" ;;
@@ -613,7 +639,7 @@ case "$1" in
     remark) shift; do_remark "$@" ;;
     *)
         echo "RESULT=FAIL"
-        echo "ERROR=用法: $0 {status|clients|save|enable|disable|restart|nss|remark}"
+        echo "ERROR=用法: $0 {status|clients|save|reset-defaults|enable|disable|restart|nss|remark}"
         exit 1
         ;;
 esac
