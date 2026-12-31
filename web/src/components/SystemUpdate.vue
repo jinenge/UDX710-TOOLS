@@ -13,7 +13,7 @@ const { success, error } = useToast()
 const { confirm } = useConfirm()
 
 // 更新模式: 'url' | 'file'
-const updateMode = ref('url')
+const updateMode = ref('file')
 const updateUrl = ref('')
 const selectedFile = ref(null)
 const fileName = ref('')
