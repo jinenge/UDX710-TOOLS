@@ -41,6 +41,13 @@ int auth_init(void);
 int auth_login(const char *password, char *token, size_t token_size);
 
 /**
+ * 验证后台登录密码（供恢复出厂等敏感操作复用）
+ * @param password 用户输入的密码
+ * @return 0成功，-1密码错误，-2系统错误
+ */
+int auth_verify_password(const char *password);
+
+/**
  * 验证Token
  * @param token 要验证的token
  * @return 0有效，-1无效或过期

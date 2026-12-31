@@ -54,7 +54,7 @@ static int generate_token(char *token, size_t size)
 /**
  * 验证密码
  */
-static int verify_password(const char *password)
+int auth_verify_password(const char *password)
 {
     char stored_hash[SHA256_HEX_SIZE] = {0};
     char input_hash[SHA256_HEX_SIZE] = {0};
@@ -141,7 +141,7 @@ int auth_login(const char *password, char *token, size_t token_size)
     printf("[AUTH] 尝试登录\n");
     
     /* 验证密码 */
-    if (verify_password(password) != 0) {
+    if (auth_verify_password(password) != 0) {
         printf("[AUTH] 密码错误\n");
         return -1;
     }
@@ -227,7 +227,7 @@ int auth_change_password(const char *old_password, const char *new_password)
     printf("[AUTH] 尝试修改密码\n");
     
     /* 验证旧密码 */
-    if (verify_password(old_password) != 0) {
+    if (auth_verify_password(old_password) != 0) {
         printf("[AUTH] 旧密码错误\n");
         return -1;
     }

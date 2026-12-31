@@ -568,10 +568,10 @@ export async function securityResetPassword(a1, a2, confirmation) {
   })
 }
 
-// 恢复出厂设置（需验证密保）
-export async function securityFactoryReset(a1, a2, confirmation) {
+// 恢复出厂设置（验证当前后台密码）
+export async function securityFactoryReset(password) {
   return request('/api/security/factory-reset', {
     method: 'POST',
-    body: JSON.stringify({ answer1: a1, answer2: a2, confirm: confirmation })
+    body: JSON.stringify({ password })
   })
 }

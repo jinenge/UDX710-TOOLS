@@ -3172,30 +3172,20 @@ void handle_security_factory_reset(struct mg_connection *c,
 
   SecurityVerifyRequest req = {0};
 
-  char *a1 = mg_json_get_str(hm->body, "$.answer1");
-  char *a2 = mg_json_get_str(hm->body, "$.answer2");
-  char *confirm = mg_json_get_str(hm->body, "$.confirm");
+  char *password = mg_json_get_str(hm->body, "$.password");
 
-  if (a1) {
-    strncpy(req.answer1, a1, sizeof(req.answer1) - 1);
-    free(a1);
-  }
-  if (a2) {
-    strncpy(req.answer2, a2, sizeof(req.answer2) - 1);
-    free(a2);
-  }
-  if (confirm) {
-    strncpy(req.confirm, confirm, sizeof(req.confirm) - 1);
-    free(confirm);
+  if (password) {
+    strncpy(req.password, password, sizeof(req.password) - 1);
+    free(password);
   }
 
   int ret = security_factory_reset(&req);
   if (ret == 0) {
     HTTP_OK(c,
             "{\"status\":\"ok\",\"message\":\"出厂重置完成，所有数据已清除\"}");
-  } else if (ret == -2) {
-    HTTP_ERROR(c, 400, "请输入确认文本：已知晓风险");
+  } else if (ret == -3) {
+    HTTP_ERROR(c, 400, "请输入当前后台密码");
   } else {
-    HTTP_ERROR(c, 400, "答案不正确或未设置密保");
+    HTTP_ERROR(c, 400, "后台密码不正确，无法恢复出厂设置");
   }
 }

@@ -10,8 +10,9 @@ APP_DIR=/home/root/6677
 DEFAULT_WIFI_SSID="jinenge.us.kg"
 DEFAULT_WIFI_PASSWORD="password"
 DEFAULT_2G_CHANNEL="0"
-DEFAULT_5G_CHANNEL="149"
+DEFAULT_5G_CHANNEL="0"
 DEFAULT_WIFI_MODE="n40"
+DEFAULT_5G_WIFI_MODE="ax80"
 
 norm_band() {
     case "$1" in
@@ -141,7 +142,7 @@ valid_channel() {
         esac
     fi
     case "$ch" in
-        36|40|44|48|149|153|157|161) return 0 ;;
+        0|36|40|44|48|149|153|157|161) return 0 ;;
         *) return 1 ;;
     esac
 }
@@ -591,7 +592,7 @@ do_reset_defaults() {
         return 1
     fi
     sleep 2
-    if ! do_save 5g "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_PASSWORD" "$DEFAULT_5G_CHANNEL" "$DEFAULT_WIFI_MODE"; then
+    if ! do_save 5g "$DEFAULT_WIFI_SSID" "$DEFAULT_WIFI_PASSWORD" "$DEFAULT_5G_CHANNEL" "$DEFAULT_5G_WIFI_MODE"; then
         echo "RESULT=FAIL"
         echo "ERROR=5G 默认配置恢复失败"
         return 1

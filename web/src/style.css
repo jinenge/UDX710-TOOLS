@@ -50,6 +50,41 @@ input, textarea, select {
   appearance: none;
 }
 
+/* 原生下拉框在深色模式下必须显式指定选项底色，避免白字白底 */
+:root {
+  color-scheme: light;
+}
+
+html.dark {
+  color-scheme: dark;
+}
+
+select option,
+select optgroup {
+  background-color: #ffffff;
+  color: #0f172a;
+}
+
+html.dark select option,
+html.dark select optgroup {
+  background-color: #111827;
+  color: #f8fafc;
+}
+
+html.dark select option:checked,
+html.dark select option:focus {
+  background-color: #4f46e5;
+  color: #ffffff;
+}
+
+.jinen-select {
+  padding-right: 2.25rem;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' viewBox='0 0 16 16'%3E%3Cpath d='M4 6l4 4 4-4' stroke='%2394a3b8' stroke-width='1.8' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 0.75rem center;
+  background-size: 1rem;
+}
+
 /* 数字输入框优化 */
 input[type="number"],
 input[type="tel"] {

@@ -286,10 +286,16 @@ int security_factory_reset(const SecurityVerifyRequest *req) {
   int ret;
   char db_path[256] = {0};
 
-  /* 先验证密保 */
-  ret = security_verify(req);
+  if (!req || req->password[0] == '\0') {
+    printf("[Security] 出厂重置失败：未输入后台密码\n");
+    return -3;
+  }
+
+  /* 恢复出厂只校验当前后台登录密码，不再要求密保答案 */
+  ret = auth_verify_password(req->password);
   if (ret != 0) {
-    return ret;
+    printf("[Security] 出厂重置失败：后台密码错误\n");
+    return -1;
   }
 
   printf("[Security] ⚠️ 正在执行出厂重置...\n");

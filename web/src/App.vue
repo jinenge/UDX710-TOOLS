@@ -25,6 +25,7 @@ import SecuritySetup from './components/SecuritySetup.vue'
 import ForgotPasswordModal from './components/ForgotPasswordModal.vue'
 import { isLoggedIn, authGetStatus, clearAuthToken, authLogin, getSecurityStatus } from './composables/useApi'
 import { useToast } from './composables/useToast'
+import { startTraditionalConversion, stopTraditionalConversion } from './utils/traditional'
 import logoUrl from './assets/logo.png'
 
 // i18n
@@ -190,12 +191,23 @@ function handleAuthRequired() {
   showLoginModal.value = true
 }
 
-// 切换语言
-function toggleLocale() {
-  const newLocale = locale.value === 'zh-CN' ? 'en-US' : 'zh-CN'
+// 语言菜单与切换：只保留简体中文、繁体中文
+const langMenuOpen = ref(false)
+
+function changeLocale(newLocale) {
+  if (!['zh-CN', 'zh-TW'].includes(newLocale)) return
   locale.value = newLocale
   localStorage.setItem('locale', newLocale)
+  langMenuOpen.value = false
 }
+
+watch(locale, (newLocale) => {
+  if (newLocale === 'zh-TW') {
+    startTraditionalConversion()
+  } else {
+    stopTraditionalConversion()
+  }
+}, { immediate: true })
 
 // 当前激活的菜单
 const activeMenu = ref('monitor')
@@ -550,9 +562,26 @@ onUnmounted(() => {
           <span class="w-2 h-2 rounded-full animate-pulse" :class="loading ? 'bg-yellow-300' : 'bg-emerald-300'"></span>
           <span class="hidden sm:inline">{{ loading ? t('common.syncing') : t('common.connected') }}</span>
         </div>
-        <button @click="toggleLocale" class="jinen-icon-btn" :title="locale === 'zh-CN' ? 'Switch to English' : '切换到中文'">
-          <font-awesome-icon icon="globe" />
-        </button>
+        <div class="relative">
+          <button @click="langMenuOpen = !langMenuOpen" class="jinen-icon-btn" title="切换语言">
+            <font-awesome-icon icon="globe" />
+          </button>
+          <div v-if="langMenuOpen" class="fixed inset-0 z-40" @click="langMenuOpen = false"></div>
+          <div v-if="langMenuOpen" class="absolute right-0 z-50 mt-2 w-36 overflow-hidden rounded-xl border border-white/10 bg-slate-900/95 py-1 shadow-2xl backdrop-blur">
+            <button @click="changeLocale('zh-CN')"
+              class="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm text-white/85 transition hover:bg-white/10"
+              :class="{ 'bg-indigo-500/20 text-white': locale === 'zh-CN' }">
+              简体中文
+              <i v-if="locale === 'zh-CN'" class="fas fa-check text-xs text-indigo-300"></i>
+            </button>
+            <button @click="changeLocale('zh-TW')"
+              class="flex w-full items-center justify-between px-4 py-2.5 text-left text-sm text-white/85 transition hover:bg-white/10"
+              :class="{ 'bg-indigo-500/20 text-white': locale === 'zh-TW' }">
+              繁體中文
+              <i v-if="locale === 'zh-TW'" class="fas fa-check text-xs text-indigo-300"></i>
+            </button>
+          </div>
+        </div>
         <button @click="toggleTheme" class="jinen-icon-btn" :title="isDark ? t('settings.lightMode') : t('settings.darkMode')">
           <font-awesome-icon :icon="isDark ? 'sun' : 'moon'" />
         </button>

@@ -1,4 +1,4 @@
-# 进恩哥系统 WIFI 管理控制台 V4.0.0
+# 进恩哥系统 WIFI 管理控制台 V4.0.1
 
 基于 [LeoChen-CoreMind/UDX710-TOOLS](https://github.com/LeoChen-CoreMind/UDX710-TOOLS) 二次定制的 UDX710 管理后台，适配进恩哥系统。
 
@@ -39,12 +39,21 @@ sqlite3 6677.db "DELETE FROM config WHERE key='auth_password_hash'; INSERT INTO 
 | 5G WiFi 名称 | `jinenge.us.kg` |
 | WiFi 密码 | `password` |
 | 2.4G 信道 | 自动信道（脚本默认 `0`） |
-| 5G 信道 | `149` |
-| 无线模式 | 802.11n / 40MHz（稳定模式） |
+| 5G 信道 | 自动选频（当前实测稳定落在 `149`；固定 149 在部分驱动上会初始化失败） |
+| 2.4G 无线模式 | 802.11n / 40MHz（稳定模式） |
+| 5G 无线模式 | 802.11ax / 80MHz（默认稳定模式，兼容 802.11ac） |
 
 `password` 只有 8 位，仅用于首次初始化或恢复默认，进入后台后请尽快修改为自己的强密码。
 
 OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前正在使用的 WiFi 名称和密码**。升级后如需立即恢复上述默认 WiFi，请进入“WiFi 管理”页面，点击“恢复默认 WiFi”；也可以在页面中分别修改 2.4G 和 5G 的名称、密码、信道与模式。
+
+## V4.0.1 更新内容
+
+- 修复深色模式下 WiFi 管理页“信道”和“无线模式”下拉选项白底白字、看不清的问题。
+- 5G 默认稳定配置调整为自动选频（当前实测落在信道 `149`）、`802.11ax / 80MHz`；其他固定信道和无线模式标记为实验选项。
+- 恢复出厂设置不再要求填写密保答案，只需输入当前后台密码；忘记密码仍可使用原有找回密码流程或终端重置。
+- 语言切换只保留“简体中文”和“繁體中文”，移除 English；繁体模式会同时转换界面文案和页面内硬编码中文。
+- 版本号升级为 `V4.0.1`，旧版设备检查更新时会提示本版本。
 
 ## V4.0.0 更新内容
 
@@ -57,7 +66,7 @@ OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前�
 - GitHub Release 下载地址会自动在前面拼接 `https://github.jinenge.us.kg/` 加速前缀，例如：
 
   ```text
-  https://github.jinenge.us.kg/https://github.com/jinenge/UDX710-TOOLS/releases/download/V4.0.0/jinenge-udx710-v4.0.0-ota.zip
+  https://github.jinenge.us.kg/https://github.com/jinenge/UDX710-TOOLS/releases/download/V4.0.1/jinenge-udx710-v4.0.1-ota.zip
   ```
 
   后端下载时会先尝试加速地址；如果加速域名不可解析或连接失败，会自动回退到原始 GitHub 地址。若 `github.jinenge.us.kg` 尚未配置 DNS 或反向代理，需要先在域名服务商添加解析并部署 GitHub 加速服务。
@@ -70,7 +79,7 @@ OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前�
 
 ## OTA 更新说明
 
-Release 中的 `jinenge-udx710-v4.0.0-ota.zip` 是**管理后台 OTA 更新包**，用于替换设备上的：
+Release 中的 `jinenge-udx710-v4.0.1-ota.zip` 是**管理后台 OTA 更新包**，用于替换设备上的：
 
 - `/home/root/6677/server`
 - `/home/root/6677/dist/`
@@ -82,7 +91,7 @@ Release 中的 `jinenge-udx710-v4.0.0-ota.zip` 是**管理后台 OTA 更新包**
 
 1. 打开 `http://192.168.1.1/`。
 2. 进入“系统更新”。
-3. 选择“本地文件”，上传 `jinenge-udx710-v4.0.0-ota.zip`。
+3. 选择“本地文件”，上传 `jinenge-udx710-v4.0.1-ota.zip`。
 4. 依次执行上传、解压、安装；安装脚本会自动备份旧文件并重启后台。
 
 ### GitHub Releases 更新

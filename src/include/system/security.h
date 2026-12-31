@@ -54,7 +54,8 @@ typedef struct {
 typedef struct {
   char answer1[SECURITY_ANSWER_MAX_LEN];
   char answer2[SECURITY_ANSWER_MAX_LEN];
-  char confirm[32]; /* 确认文本 */
+  char confirm[32];  /* 确认文本 */
+  char password[128]; /* 恢复出厂时校验的后台密码 */
 } SecurityVerifyRequest;
 
 /*============================================================================

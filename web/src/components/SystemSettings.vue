@@ -1,7 +1,7 @@
 <script setup>
 import { ref, onMounted, onUnmounted, inject } from 'vue'
 import { useI18n } from 'vue-i18n'
-import { deviceControl, getRebootConfig, setReboot, clearReboot, getSystemTime, syncSystemTime, useApi, authChangePassword, getSecurityQuestions, securityFactoryReset } from '../composables/useApi'
+import { deviceControl, getRebootConfig, setReboot, clearReboot, getSystemTime, syncSystemTime, useApi, authChangePassword, securityFactoryReset } from '../composables/useApi'
 import { useToast } from '../composables/useToast'
 import { useConfirm } from '../composables/useConfirm'
 
@@ -33,14 +33,11 @@ const confirmPassword = ref('')
 const changingPassword = ref(false)
 const showPasswordForm = ref(false)
 
-// 恢复出厂相关
+// 恢复出厂相关：只验证当前后台密码
 const showFactoryReset = ref(false)
-const factoryQuestions = ref({ question1: '', question2: '' })
-const factoryAnswer1 = ref('')
-const factoryAnswer2 = ref('')
-const factoryConfirmText = ref('')
+const factoryPassword = ref('')
+const showFactoryPassword = ref(false)
 const factoryResetting = ref(false)
-const FACTORY_CONFIRM = '已知晓风险'
 
 const weekDays = [
   { value: '1', labelKey: 'settings.mon', short: '一' },
@@ -200,42 +197,29 @@ function togglePasswordForm() {
 }
 
 // 打开恢复出厂弹窗
-async function openFactoryReset() {
-  try {
-    const res = await getSecurityQuestions()
-    if (res.status === 'ok') {
-      factoryQuestions.value = res.data
-      showFactoryReset.value = true
-    } else {
-      error(res.message || t('security.fetchQuestionsFailed'))
-    }
-  } catch (e) {
-    error(t('security.fetchQuestionsFailed'))
-  }
+function openFactoryReset() {
+  factoryPassword.value = ''
+  showFactoryPassword.value = false
+  showFactoryReset.value = true
 }
 
 // 取消恢复出厂
 function cancelFactoryReset() {
   showFactoryReset.value = false
-  factoryAnswer1.value = ''
-  factoryAnswer2.value = ''
-  factoryConfirmText.value = ''
+  factoryPassword.value = ''
+  showFactoryPassword.value = false
 }
 
 // 确认恢复出厂
 async function confirmFactoryReset() {
-  if (!factoryAnswer1.value || !factoryAnswer2.value) {
-    error(t('security.pleaseAnswer'))
+  if (!factoryPassword.value) {
+    error('请输入当前后台密码')
     return
   }
-  if (factoryConfirmText.value !== FACTORY_CONFIRM) {
-    error(t('security.confirmationRequired'))
-    return
-  }
-  
+
   factoryResetting.value = true
   try {
-    const res = await securityFactoryReset(factoryAnswer1.value, factoryAnswer2.value, FACTORY_CONFIRM)
+    const res = await securityFactoryReset(factoryPassword.value)
     if (res.status === 'ok') {
       success(t('security.factoryResetSuccess'))
       // 恢复出厂成功后重新加载页面
@@ -244,7 +228,7 @@ async function confirmFactoryReset() {
       error(res.message || t('security.factoryResetFailed'))
     }
   } catch (e) {
-    error(t('security.factoryResetFailed'))
+    error(e?.message || t('security.factoryResetFailed'))
   } finally {
     factoryResetting.value = false
   }
@@ -694,39 +678,25 @@ onUnmounted(() => {
                 {{ t('security.factoryResetWarning') }}
               </div>
               
-              <!-- 问题1 -->
+              <!-- 后台密码确认 -->
               <div>
-                <label class="block text-slate-600 dark:text-white/60 text-sm mb-2">{{ factoryQuestions.question1 }}</label>
-                <input 
-                  type="text"
-                  v-model="factoryAnswer1"
-                  :placeholder="t('security.enterAnswer')"
-                  class="w-full px-4 py-3 bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-xl text-slate-900 dark:text-white focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all"
-                />
-              </div>
-              
-              <!-- 问题2 -->
-              <div>
-                <label class="block text-slate-600 dark:text-white/60 text-sm mb-2">{{ factoryQuestions.question2 }}</label>
-                <input 
-                  type="text"
-                  v-model="factoryAnswer2"
-                  :placeholder="t('security.enterAnswer')"
-                  class="w-full px-4 py-3 bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-xl text-slate-900 dark:text-white focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all"
-                />
-              </div>
-              
-              <!-- 确认输入 -->
-              <div class="pt-2 border-t border-slate-200 dark:border-white/10">
-                <label class="block text-slate-600 dark:text-white/60 text-sm mb-2">
-                  {{ t('settings.inputToConfirm') }} "<span class="text-red-500 font-bold">{{ FACTORY_CONFIRM }}</span>" {{ t('settings.toConfirm') }}
-                </label>
-                <input 
-                  v-model="factoryConfirmText"
-                  type="text"
-                  :placeholder="FACTORY_CONFIRM"
-                  class="w-full px-4 py-3 bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-xl text-slate-900 dark:text-white focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all"
-                >
+                <label class="block text-slate-600 dark:text-white/60 text-sm mb-2">当前后台密码</label>
+                <div class="relative">
+                  <input
+                    v-model="factoryPassword"
+                    :type="showFactoryPassword ? 'text' : 'password'"
+                    autocomplete="current-password"
+                    placeholder="请输入当前登录密码"
+                    class="w-full px-4 py-3 pr-12 bg-slate-50 dark:bg-white/10 border border-slate-200 dark:border-white/20 rounded-xl text-slate-900 dark:text-white focus:border-red-400 focus:ring-2 focus:ring-red-400/20 transition-all"
+                    @keyup.enter="confirmFactoryReset"
+                  />
+                  <button type="button" @click="showFactoryPassword = !showFactoryPassword"
+                    class="absolute right-3 top-1/2 -translate-y-1/2 text-slate-400 hover:text-slate-600 dark:hover:text-white/80"
+                    :title="showFactoryPassword ? '隐藏密码' : '显示密码'">
+                    <i :class="showFactoryPassword ? 'fas fa-eye-slash' : 'fas fa-eye'"></i>
+                  </button>
+                </div>
+                <p class="mt-2 text-xs text-slate-400">验证通过后将清空配置并重启；恢复出厂后的默认后台密码为 admin。</p>
               </div>
             </div>
             
@@ -740,7 +710,7 @@ onUnmounted(() => {
               </button>
               <button 
                 @click="confirmFactoryReset"
-                :disabled="!factoryAnswer1 || !factoryAnswer2 || factoryConfirmText !== FACTORY_CONFIRM || factoryResetting"
+                :disabled="!factoryPassword || factoryResetting"
                 class="px-5 py-2.5 rounded-xl bg-red-500 text-white hover:bg-red-600 disabled:opacity-50 disabled:cursor-not-allowed transition-all"
               >
                 <i :class="factoryResetting ? 'fas fa-spinner animate-spin' : 'fas fa-undo'" class="mr-2"></i>

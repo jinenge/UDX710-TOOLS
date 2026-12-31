@@ -23,7 +23,7 @@ const DEFAULT_WIFI_PASSWORD = 'password'
 
 const forms = reactive({
   '2g': { ssid: '', password: '', channel: '0', mode: 'n40' },
-  '5g': { ssid: '', password: '', channel: '149', mode: 'n40' }
+  '5g': { ssid: '', password: '', channel: '0', mode: 'ax80' }
 })
 
 // 用户正在编辑的字段不能被 5 秒一次的状态轮询覆盖。
@@ -64,20 +64,21 @@ const bandMeta = {
     icon: 'fa-bolt',
     color: 'from-indigo-500 to-violet-500',
     channels: [
-      { value: '36', label: '36（低频段）' },
-      { value: '40', label: '40' },
-      { value: '44', label: '44' },
-      { value: '48', label: '48' },
-      { value: '149', label: '149（推荐，高频段）' },
-      { value: '153', label: '153' },
-      { value: '157', label: '157' },
-      { value: '161', label: '161' }
+      { value: '0', label: '自动选频（默认稳定；当前 149）' },
+      { value: '36', label: '36（实验）' },
+      { value: '40', label: '40（实验）' },
+      { value: '44', label: '44（实验）' },
+      { value: '48', label: '48（实验）' },
+      { value: '149', label: '149（固定信道，实验；自动选频当前为 149）' },
+      { value: '153', label: '153（实验）' },
+      { value: '157', label: '157（实验）' },
+      { value: '161', label: '161（实验）' }
     ],
     modes: [
-      { value: 'n40', label: '802.11n / 40MHz（当前稳定模式）' },
+      { value: 'n40', label: '802.11n / 40MHz（实验）' },
       { value: 'ac40', label: '802.11ac / 40MHz（实验）' },
       { value: 'ac80', label: '802.11ac / 80MHz（实验）' },
-      { value: 'ax80', label: '802.11ax / 80MHz（实验）' }
+      { value: 'ax80', label: '802.11ax / 80MHz（默认稳定）' }
     ]
   }
 }
@@ -114,7 +115,15 @@ function syncForms(map) {
       forms[band].password = ''
     }
     if (!formDirty[band].channel) {
-      forms[band].channel = map[`band_${band}_channel_cfg`] || (band === '5g' ? '149' : '0')
+      let channel = map[`band_${band}_channel_cfg`]
+      if (channel === undefined || channel === null || channel === '') {
+        channel = '0'
+      }
+      if (band === '5g' && channel !== '0' && !bandMeta['5g'].channels.some((item) => item.value === String(channel))) {
+        // 固定信道值不在选项中时，用实时信道兜底，避免出现空白选择。
+        channel = map.live_5g_channel || '0'
+      }
+      forms[band].channel = String(channel)
     }
     if (!formDirty[band].mode) {
       forms[band].mode = inferMode(band, map)
@@ -189,11 +198,12 @@ async function saveBand(band) {
     return
   }
 
-  const risky = form.mode !== 'n40'
+  const stableMode = band === '5g' ? 'ax80' : 'n40'
+  const risky = form.mode !== stableMode
   const ok = await confirm({
     title: `保存${bandMeta[band].title}`,
     message: risky
-      ? '实验模式可能导致热点启动失败；脚本会自动恢复原配置。保存后 WiFi 会重启，当前无线连接可能短暂断开，确定继续吗？'
+      ? '该无线模式标记为实验模式，可能导致热点启动失败；脚本会自动恢复原配置。保存后 WiFi 会重启，当前无线连接可能短暂断开，确定继续吗？'
       : '保存后该频段热点会重启，当前无线连接可能短暂断开，确定继续吗？',
     confirmText: '保存并重启',
     danger: true
@@ -233,7 +243,7 @@ function resetBandForm(band) {
 async function resetDefaultWifi() {
   const ok = await confirm({
     title: '恢复默认 WiFi',
-    message: `将把 2.4G 和 5G 的 WiFi 名称都改为“${DEFAULT_WIFI_SSID}”，密码改为“${DEFAULT_WIFI_PASSWORD}”，5G 固定 149 信道。保存后无线会重启，当前设备需要重新连接，确定继续吗？`,
+    message: `将把 2.4G 和 5G 的 WiFi 名称都改为“${DEFAULT_WIFI_SSID}”，密码改为“${DEFAULT_WIFI_PASSWORD}”；2.4G 使用 802.11n/40MHz，5G 使用自动选频（当前稳定运行在 149）和 802.11ax/80MHz。保存后无线会重启，当前设备需要重新连接，确定继续吗？`,
     confirmText: '恢复默认并重启',
     danger: true
   })
@@ -409,7 +419,7 @@ onUnmounted(() => {
         <div>
           <p class="font-semibold">修改 WiFi 会导致无线连接短暂断开</p>
           <p class="mt-1 text-xs leading-5 opacity-90">
-            5G 推荐使用 149 信道和稳定的 802.11n/40MHz。AC/AX/80MHz 属于实验模式，若当前驱动初始化失败，脚本会自动恢复上一份配置。
+            5G 默认使用自动选频和 802.11ax / 80MHz（兼容 802.11ac），当前自动选频稳定落在 149；其他固定信道和无线模式标记为实验选项。若实验配置导致驱动初始化失败，脚本会自动恢复上一份配置。
           </p>
         </div>
       </div>
@@ -520,14 +530,14 @@ onUnmounted(() => {
             <div>
               <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">信道</label>
               <select v-model="forms[band].channel" @change="markFieldDirty(band, 'channel')"
-                class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-400 dark:border-white/10 dark:bg-white/10 dark:text-white">
+                class="jinen-select w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-400 dark:border-white/10 dark:bg-white/10 dark:text-white">
                 <option v-for="item in bandMeta[band].channels" :key="item.value" :value="item.value">{{ item.label }}</option>
               </select>
             </div>
             <div>
               <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">无线模式</label>
               <select v-model="forms[band].mode" @change="markFieldDirty(band, 'mode')"
-                class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-400 dark:border-white/10 dark:bg-white/10 dark:text-white">
+                class="jinen-select w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 text-sm text-slate-900 outline-none focus:border-indigo-400 dark:border-white/10 dark:bg-white/10 dark:text-white">
                 <option v-for="item in bandMeta[band].modes" :key="item.value" :value="item.value">{{ item.label }}</option>
               </select>
             </div>
