@@ -26,6 +26,7 @@ import ForgotPasswordModal from './components/ForgotPasswordModal.vue'
 import { isLoggedIn, authGetStatus, clearAuthToken, authLogin, getSecurityStatus } from './composables/useApi'
 import { useToast } from './composables/useToast'
 import { startTraditionalConversion, stopTraditionalConversion } from './utils/traditional'
+import { solarToLunar } from './utils/lunar'
 import logoUrl from './assets/logo.png'
 
 // i18n
@@ -125,8 +126,9 @@ async function handleLogin() {
     if (result.ok && result.data.token) {
       isAuthenticated.value = true
       showLoginModal.value = false
+      window.dispatchEvent(new CustomEvent('auth-success'))
       success(t('auth.loginSuccess'))
-      
+
       // 处理记住密码
       if (rememberPassword.value) {
         localStorage.setItem('saved_password', loginPassword.value)
@@ -154,6 +156,7 @@ async function handleLogin() {
 async function handleLoginSuccess() {
   isAuthenticated.value = true
   showLoginModal.value = false
+  window.dispatchEvent(new CustomEvent('auth-success'))
   // 登录成功后检查密保状态
   await checkSecurityStatus()
   if (securitySet.value) {
@@ -286,6 +289,29 @@ function handleMenuClick(menuId) {
   }
 }
 
+// 顶部实时时钟：公历、星期、农历
+const now = ref(new Date())
+let clockTimer = null
+const weekNames = ['星期日', '星期一', '星期二', '星期三', '星期四', '星期五', '星期六']
+const clockTime = computed(() => {
+  const d = now.value
+  const pad = (n) => String(n).padStart(2, '0')
+  return `${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`
+})
+const clockDate = computed(() => {
+  const d = now.value
+  return `${d.getFullYear()}年${d.getMonth() + 1}月${d.getDate()}日`
+})
+const clockWeek = computed(() => weekNames[now.value.getDay()])
+const lunarDate = computed(() => {
+  const d = now.value
+  try {
+    return solarToLunar(d.getFullYear(), d.getMonth() + 1, d.getDate()).text
+  } catch (err) {
+    return '农历读取中'
+  }
+})
+
 // 系统信息数据
 const systemInfo = ref({})
 const loading = ref(false)
@@ -383,6 +409,9 @@ function stopRefreshInterval() {
 }
 
 onMounted(async () => {
+  clockTimer = setInterval(() => {
+    now.value = new Date()
+  }, 1000)
   // 移动端检测
   checkMobile()
   window.addEventListener('resize', checkMobile)
@@ -403,6 +432,7 @@ onMounted(async () => {
 })
 onUnmounted(() => {
   stopRefreshInterval()
+  if (clockTimer) clearInterval(clockTimer)
   window.removeEventListener('resize', checkMobile)
   window.removeEventListener('auth-required', handleAuthRequired)
 })
@@ -557,6 +587,17 @@ onUnmounted(() => {
         </div>
       </div>
 
+      <div class="jinen-clock-center" aria-label="当前日期时间和农历">
+        <div class="jinen-clock-main">
+          <strong>{{ clockTime }}</strong>
+          <span>{{ clockDate }} · {{ clockWeek }}</span>
+        </div>
+        <div class="jinen-clock-lunar">
+          <i class="fas fa-moon"></i>
+          <span>{{ lunarDate }}</span>
+        </div>
+      </div>
+
       <div class="jinen-actions">
         <div class="jinen-status-pill">
           <span class="w-2 h-2 rounded-full animate-pulse" :class="loading ? 'bg-yellow-300' : 'bg-emerald-300'"></span>
@@ -585,13 +626,9 @@ onUnmounted(() => {
         <button @click="toggleTheme" class="jinen-icon-btn" :title="isDark ? t('settings.lightMode') : t('settings.darkMode')">
           <font-awesome-icon :icon="isDark ? 'sun' : 'moon'" />
         </button>
-        <button @click="fetchSystemInfo" :disabled="loading" class="jinen-icon-btn" title="刷新">
+        <button @click="fetchSystemInfo" :disabled="loading" class="jinen-icon-btn" :title="`刷新系统信息${lastUpdate ? '（上次：' + lastUpdate + '）' : ''}`">
           <font-awesome-icon icon="sync-alt" :class="{ 'animate-spin': loading }" />
         </button>
-        <div class="jinen-time hidden md:block">
-          <span>{{ t('common.lastUpdate') }}</span>
-          <strong>{{ lastUpdate || '--:--:--' }}</strong>
-        </div>
       </div>
     </header>
 
@@ -651,7 +688,7 @@ onUnmounted(() => {
         />
         <!-- 正常内容区 -->
         <Transition v-else name="fade" mode="out-in">
-          <SystemMonitor v-if="activeMenu === 'monitor'" key="monitor" />
+          <SystemMonitor v-if="activeMenu === 'monitor'" key="monitor" @navigate="handleMenuClick" />
           <NetworkManager v-else-if="activeMenu === 'network'" key="network" />
           <JinenWifi v-else-if="activeMenu === 'jinenwifi'" key="jinenwifi" />
           <AdvancedNetwork v-else-if="activeMenu === 'advanced'" key="advanced" />
@@ -802,6 +839,7 @@ input::-ms-reveal {
   align-items: center;
   gap: 12px;
   min-width: 0;
+  flex: 1 1 0;
 }
 
 .jinen-logo {
@@ -846,8 +884,87 @@ input::-ms-reveal {
 .jinen-actions {
   display: flex;
   align-items: center;
+  justify-content: flex-end;
   gap: 8px;
-  flex-shrink: 0;
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.jinen-clock-center {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  flex: 0 1 auto;
+  min-width: 0;
+  padding: 7px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  border-radius: 16px;
+  background: linear-gradient(135deg, rgba(255,255,255,.72), rgba(255,255,255,.38));
+  box-shadow: 0 10px 28px rgba(15, 23, 42, .10), inset 0 1px 0 rgba(255,255,255,.65);
+  backdrop-filter: blur(16px);
+  -webkit-backdrop-filter: blur(16px);
+}
+
+.dark .jinen-clock-center {
+  border-color: rgba(255,255,255,.12);
+  background: linear-gradient(135deg, rgba(15,23,42,.62), rgba(30,27,75,.42));
+  box-shadow: 0 12px 30px rgba(0,0,0,.24), inset 0 1px 0 rgba(255,255,255,.08);
+}
+
+.jinen-clock-main {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  line-height: 1.15;
+  white-space: nowrap;
+}
+
+.jinen-clock-main strong {
+  font-size: 20px;
+  font-weight: 950;
+  letter-spacing: .08em;
+  font-variant-numeric: tabular-nums;
+  background: linear-gradient(90deg, #db2777, #d97706, #0891b2, #4f46e5);
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: jinenText 7s linear infinite;
+}
+
+.jinen-clock-main span {
+  margin-top: 2px;
+  font-size: 11px;
+  font-weight: 800;
+  color: #64748b;
+  white-space: nowrap;
+}
+
+.dark .jinen-clock-main span {
+  color: rgba(226,232,240,.66);
+}
+
+.jinen-clock-lunar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding-left: 12px;
+  border-left: 1px solid rgba(100,116,139,.22);
+  font-size: 12px;
+  font-weight: 850;
+  color: #7c3aed;
+  white-space: nowrap;
+}
+
+.dark .jinen-clock-lunar {
+  color: #c4b5fd;
+  border-left-color: rgba(255,255,255,.12);
+}
+
+.jinen-clock-lunar i {
+  color: #f59e0b;
+  font-size: 11px;
 }
 
 .jinen-status-pill,
@@ -949,8 +1066,9 @@ input::-ms-reveal {
 .jinen-nav-scroll {
   display: flex;
   align-items: center;
-  gap: 3px;
-  overflow-x: auto;
+  flex-wrap: wrap;
+  gap: 6px;
+  overflow: visible;
   padding: 2px 2px 6px;
   scrollbar-width: none;
 }
@@ -963,43 +1081,36 @@ input::-ms-reveal {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  gap: 0;
+  gap: 7px;
   flex: 0 0 auto;
-  width: 36px;
-  min-width: 36px;
-  max-width: 36px;
-  height: 36px;
-  padding: 5px;
-  overflow: hidden;
-  border: 1px solid transparent;
-  border-radius: 12px;
-  color: #475569;
-  background: transparent;
-  font-size: 13px;
-  font-weight: 800;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: width .24s ease, gap .24s ease, padding .24s ease, transform .22s ease, background .22s ease, box-shadow .22s ease, color .22s ease;
-}
-
-.jinen-nav-label {
-  display: none;
-  max-width: 112px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.jinen-nav-item.is-active {
   width: auto;
   min-width: 0;
   max-width: none;
-  gap: 6px;
-  padding: 5px 12px 5px 5px;
+  height: 38px;
+  padding: 5px 12px 5px 6px;
   overflow: visible;
+  border: 1px solid transparent;
+  border-radius: 12px;
+  color: #475569;
+  background: rgba(255,255,255,.42);
+  font-size: 13px;
+  font-weight: 850;
+  white-space: nowrap;
+  cursor: pointer;
+  transition: transform .22s ease, background .22s ease, box-shadow .22s ease, color .22s ease, border-color .22s ease;
 }
 
-.jinen-nav-item.is-active .jinen-nav-label {
+.jinen-nav-label {
   display: inline-block;
+  max-width: none;
+  overflow: visible;
+  text-overflow: clip;
+  white-space: nowrap;
+}
+
+.jinen-nav-item.is-active {
+  gap: 7px;
+  padding: 5px 13px 5px 6px;
 }
 
 .dark .jinen-nav-item {
@@ -1119,6 +1230,33 @@ input::-ms-reveal {
   }
   .jinen-actions {
     gap: 6px;
+    flex: 0 0 auto;
+  }
+  .jinen-brand {
+    flex: 0 1 auto;
+  }
+  .jinen-clock-center {
+    order: 3;
+    flex: 1 0 100%;
+    justify-content: space-between;
+    margin-top: 2px;
+    padding: 6px 10px;
+  }
+  .jinen-clock-main {
+    flex-direction: row;
+    align-items: baseline;
+    gap: 8px;
+  }
+  .jinen-clock-main strong {
+    font-size: 16px;
+  }
+  .jinen-clock-main span {
+    margin-top: 0;
+    font-size: 10px;
+  }
+  .jinen-clock-lunar {
+    padding-left: 8px;
+    font-size: 10px;
   }
   .jinen-icon-btn,
   .jinen-status-pill {
@@ -1129,34 +1267,45 @@ input::-ms-reveal {
   .jinen-status-pill span:last-child {
     display: none;
   }
+  .jinen-topbar {
+    flex-wrap: wrap;
+  }
   .jinen-nav {
-    top: 66px;
+    position: relative;
+    top: auto;
     padding: 8px 10px;
   }
   .jinen-nav-scroll {
-    gap: 3px;
+    gap: 5px;
   }
   .jinen-nav-item {
-    width: 38px;
-    height: 38px;
-    padding: 6px;
+    flex: 1 1 calc(33.333% - 5px);
+    min-width: 104px;
+    height: 36px;
+    padding: 5px 9px 5px 5px;
     font-size: 12px;
-    border-radius: 12px;
-  }
-  .jinen-nav-item.is-active {
-    width: auto;
-    gap: 6px;
-    padding: 6px 11px 6px 6px;
+    border-radius: 11px;
+    justify-content: flex-start;
   }
   .jinen-nav-label {
-    max-width: 88px;
+    max-width: none;
+    overflow: visible;
+    text-overflow: clip;
   }
   .jinen-nav-icon {
-    width: 27px;
-    height: 27px;
+    width: 25px;
+    height: 25px;
+    flex-basis: 25px;
   }
   .jinen-page-heading {
     padding: 14px 14px 0;
+  }
+}
+
+@media (max-width: 1199px) {
+  .jinen-nav {
+    position: relative;
+    top: auto;
   }
 }
 
@@ -1165,21 +1314,15 @@ input::-ms-reveal {
     gap: 6px;
   }
   .jinen-nav-item {
-    width: 42px;
-    min-width: 42px;
-    max-width: 42px;
-    height: 42px;
-    padding: 6px;
+    height: 40px;
+    padding: 6px 13px 6px 6px;
+    font-size: 13px;
   }
   .jinen-nav-icon {
-    flex-basis: 29px;
-    width: 29px;
-    height: 29px;
+    flex-basis: 28px;
+    width: 28px;
+    height: 28px;
     font-size: 12px;
-  }
-  .jinen-nav-item.is-active {
-    gap: 8px;
-    padding: 6px 14px 6px 6px;
   }
 }
 </style>

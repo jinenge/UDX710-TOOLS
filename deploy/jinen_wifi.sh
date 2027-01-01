@@ -281,6 +281,11 @@ emit_status() {
         echo "band_${b}_iface=$IFACE"
         echo "band_${b}_enabled=$(ini_get "$INI" "$SECTION" enable)"
         echo "band_${b}_ssid=$(ini_get "$INI" "$SECTION" ssid)"
+        current_password=$(ini_get "$INI" "$SECTION" password)
+        if [ -z "$current_password" ]; then
+            current_password=$(conf_get "$CONF" wpa_passphrase)
+        fi
+        echo "band_${b}_password=$current_password"
         echo "band_${b}_channel_cfg=$(conf_get "$CONF" channel)"
         echo "band_${b}_mode_ac=$(conf_get "$CONF" ieee80211ac)"
         echo "band_${b}_mode_ax=$(conf_get "$CONF" ieee80211ax)"

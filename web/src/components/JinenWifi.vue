@@ -12,6 +12,8 @@ const savingBand = ref('')
 const statusMap = ref({})
 const clients = ref([])
 const showPassword = reactive({ '2g': false, '5g': false })
+const showCurrentPassword = reactive({ '2g': false, '5g': false })
+const currentPassword = reactive({ '2g': '', '5g': '' })
 const lastUpdate = ref('')
 const editingMac = ref('')
 const remarkDraft = ref('')
@@ -111,9 +113,7 @@ function syncForms(map) {
     if (!formDirty[band].ssid) {
       forms[band].ssid = map[`band_${band}_ssid`] || ''
     }
-    if (!formDirty[band].password) {
-      forms[band].password = ''
-    }
+    currentPassword[band] = map[`band_${band}_password`] || ''
     if (!formDirty[band].channel) {
       let channel = map[`band_${band}_channel_cfg`]
       if (channel === undefined || channel === null || channel === '') {
@@ -401,6 +401,28 @@ function formatBytes(value) {
   return n + ' B'
 }
 
+async function copyCurrentPassword(band) {
+  const password = currentPassword[band]
+  if (!password) {
+    error('暂未读取到当前 WiFi 密码，请确认脚本已更新')
+    return
+  }
+  try {
+    await navigator.clipboard.writeText(password)
+    success(`${bandMeta[band].title}密码已复制`)
+  } catch (err) {
+    const textarea = document.createElement('textarea')
+    textarea.value = password
+    textarea.style.position = 'fixed'
+    textarea.style.opacity = '0'
+    document.body.appendChild(textarea)
+    textarea.select()
+    document.execCommand('copy')
+    document.body.removeChild(textarea)
+    success(`${bandMeta[band].title}密码已复制`)
+  }
+}
+
 onMounted(() => {
   refresh()
   timer = setInterval(() => refresh(true), 5000)
@@ -486,6 +508,22 @@ onUnmounted(() => {
               <p class="mt-1 truncate font-semibold text-slate-900 dark:text-white">{{ statusMap[`live_${band}_ssid[0]`] || statusMap[`band_${band}_ssid`] || '-' }}</p>
             </div>
             <div class="rounded-xl bg-slate-50 p-3 dark:bg-white/5">
+              <p class="text-xs text-slate-400">当前密码</p>
+              <div class="mt-1 flex items-center gap-1.5">
+                <p class="min-w-0 flex-1 truncate font-mono text-sm font-semibold text-slate-900 dark:text-white">
+                  {{ showCurrentPassword[band] ? (currentPassword[band] || '未读取到') : (currentPassword[band] ? '•'.repeat(currentPassword[band].length) : '未读取到') }}
+                </p>
+                <button type="button" @click="showCurrentPassword[band] = !showCurrentPassword[band]" :title="showCurrentPassword[band] ? '隐藏密码' : '显示密码'"
+                  class="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-slate-400 transition hover:bg-white hover:text-indigo-500 dark:hover:bg-white/10">
+                  <i :class="['fas text-xs', showCurrentPassword[band] ? 'fa-eye-slash' : 'fa-eye']"></i>
+                </button>
+                <button type="button" @click="copyCurrentPassword(band)" title="复制密码"
+                  class="flex h-7 w-7 flex-none items-center justify-center rounded-lg text-slate-400 transition hover:bg-white hover:text-indigo-500 dark:hover:bg-white/10">
+                  <i class="fas fa-copy text-xs"></i>
+                </button>
+              </div>
+            </div>
+            <div class="rounded-xl bg-slate-50 p-3 dark:bg-white/5">
               <p class="text-xs text-slate-400">信道 / 频率</p>
               <p class="mt-1 font-semibold text-slate-900 dark:text-white">
                 {{ statusMap[`live_${band}_channel`] || '-' }} / {{ statusMap[`live_${band}_freq`] || '-' }} MHz
@@ -512,11 +550,11 @@ onUnmounted(() => {
 
           <div>
             <label class="mb-1 block text-sm text-slate-500 dark:text-white/50">
-              WiFi 密码 <span class="text-xs">（留空保持不变；默认密码 {{ DEFAULT_WIFI_PASSWORD }}）</span>
+              设置新 WiFi 密码 <span class="text-xs">（当前密码已显示在上方；此处留空表示不修改）</span>
             </label>
             <div class="relative">
               <input :type="showPassword[band] ? 'text' : 'password'" v-model="forms[band].password" maxlength="63"
-                :placeholder="`留空不修改；默认：${DEFAULT_WIFI_PASSWORD}`"
+                :placeholder="`如需修改，请输入 8-63 位新密码；默认：${DEFAULT_WIFI_PASSWORD}`"
                 @input="markFieldDirty(band, 'password')"
                 class="w-full rounded-xl border border-slate-200 bg-white px-3 py-2.5 pr-11 font-mono text-sm text-slate-900 outline-none transition focus:border-indigo-400 focus:ring-2 focus:ring-indigo-400/20 dark:border-white/10 dark:bg-white/10 dark:text-white">
               <button type="button" @click="showPassword[band] = !showPassword[band]"

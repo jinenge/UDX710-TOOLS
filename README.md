@@ -1,4 +1,4 @@
-# 进恩哥系统 WIFI 管理控制台 V4.0.2
+# 进恩哥系统 WIFI 管理控制台 V4.0.3
 
 基于 [LeoChen-CoreMind/UDX710-TOOLS](https://github.com/LeoChen-CoreMind/UDX710-TOOLS) 二次定制的 UDX710 管理后台，适配进恩哥系统。
 
@@ -46,6 +46,16 @@ sqlite3 6677.db "DELETE FROM config WHERE key='auth_password_hash'; INSERT INTO 
 `password` 只有 8 位，仅用于首次初始化或恢复默认，进入后台后请尽快修改为自己的强密码。
 
 OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前正在使用的 WiFi 名称和密码**。升级后如需立即恢复上述默认 WiFi，请进入“WiFi 管理”页面，点击“恢复默认 WiFi”；也可以在页面中分别修改 2.4G 和 5G 的名称、密码、信道与模式。
+
+## V4.0.3 更新内容（前端界面增强）
+
+- 顶部导航所有功能名称常驻显示，不再只显示图标或点击后展开；窄屏自动换行，手机端按网格排列。
+- 顶部中间新增实时时钟，显示公历年月日、星期、农历年月日、干支年和生肖。
+- WiFi 管理页直接显示 2.4G/5G 当前名称和当前密码，支持密码显隐与一键复制；“设置新 WiFi 密码”仍保持留空表示不修改，避免轮询清空正在输入的新密码。
+- 系统监控页改为深色科技风仪表盘，新增 CPU、内存、存储、温度、信号强度、RSRP/RSRQ/SINR、服务小区、Modem/SIM 详情、系统性能进度、快捷功能和系统详情。
+- WiFi 状态脚本 `jinen_wifi.sh status` 新增 `band_2g_password`、`band_5g_password` 输出，优先读取配置文件中的密码，兼容从 hostapd 配置读取 `wpa_passphrase`。
+- 修复未登录时监控页提前请求导致登录后存储、CPU 核心数和负载短暂不刷新的问题；登录成功后会立即重新加载监控数据。
+- 当前 V4.0.3 先提供前端 `dist` 与 WiFi 脚本热更新包；后端 `server` 尚未重新交叉编译，因此 `/api/update/version` 仍可能报告 `4.0.2`。完整 OTA 包需在具备 `aarch64-linux-gnu-gcc` 等工具链的环境中编译后端后再发布。
 
 ## V4.0.2 更新内容
 

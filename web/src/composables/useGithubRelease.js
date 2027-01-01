@@ -1,5 +1,5 @@
 // 进恩哥系统 GitHub Releases 更新检查
-export const APP_VERSION = '4.0.2'
+export const APP_VERSION = '4.0.3'
 export const GITHUB_OWNER = 'jinenge'
 export const GITHUB_REPO = 'UDX710-TOOLS'
 export const GITHUB_RELEASES_URL = `https://github.com/${GITHUB_OWNER}/${GITHUB_REPO}/releases`
