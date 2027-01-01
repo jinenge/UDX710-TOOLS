@@ -1,4 +1,4 @@
-# 进恩哥系统 WIFI 管理控制台 V4.0.1
+# 进恩哥系统 WIFI 管理控制台 V4.0.2
 
 基于 [LeoChen-CoreMind/UDX710-TOOLS](https://github.com/LeoChen-CoreMind/UDX710-TOOLS) 二次定制的 UDX710 管理后台，适配进恩哥系统。
 
@@ -47,6 +47,13 @@ sqlite3 6677.db "DELETE FROM config WHERE key='auth_password_hash'; INSERT INTO 
 
 OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前正在使用的 WiFi 名称和密码**。升级后如需立即恢复上述默认 WiFi，请进入“WiFi 管理”页面，点击“恢复默认 WiFi”；也可以在页面中分别修改 2.4G 和 5G 的名称、密码、信道与模式。
 
+## V4.0.2 更新内容
+
+- 修复插件存储接口的路由匹配顺序：`/api/plugins/storage/*` 现在会在 `/api/plugins/*` 删除路由之前匹配，解决插件保存配置、读取数据和删除存储时被错误识别为“删除插件”的问题。
+- 完善插件商店的本地存储读写、插件界面保存和数据持久化流程，插件测试页可直接验证 `storage.get/set/remove`。
+- 后端版本号、前端版本号、`package.json` 与 `package-lock.json` 统一升级为 `V4.0.2`。
+- 发布包文件名统一为 `jinenge-udx710-v4.0.2-ota.zip`，旧版 Release 和 OTA 资产继续保留。
+
 ## V4.0.1 更新内容
 
 - 修复深色模式下 WiFi 管理页“信道”和“无线模式”下拉选项白底白字、看不清的问题。
@@ -79,7 +86,7 @@ OTA 升级为了避免更新过程中无线断连，**不会强制覆盖当前�
 
 ## OTA 更新说明
 
-Release 中的 `jinenge-udx710-v4.0.1-ota.zip` 是**管理后台 OTA 更新包**，用于替换设备上的：
+Release 中的 `jinenge-udx710-v4.0.2-ota.zip` 是**管理后台 OTA 更新包**，用于替换设备上的：
 
 - `/home/root/6677/server`
 - `/home/root/6677/dist/`
@@ -91,7 +98,7 @@ Release 中的 `jinenge-udx710-v4.0.1-ota.zip` 是**管理后台 OTA 更新包**
 
 1. 打开 `http://192.168.1.1/`。
 2. 进入“系统更新”。
-3. 选择“本地文件”，上传 `jinenge-udx710-v4.0.1-ota.zip`。
+3. 选择“本地文件”，上传 `jinenge-udx710-v4.0.2-ota.zip`。
 4. 依次执行上传、解压、安装；安装脚本会自动备份旧文件并重启后台。
 
 ### GitHub Releases 更新
