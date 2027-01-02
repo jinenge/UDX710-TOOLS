@@ -24,8 +24,17 @@ const resetEnabled = ref(false)
 const resetDay = ref(1)
 const saving = ref(false)
 const clearing = ref(false)
+const savingCalibration = ref(false)
 
+// 已用流量校准
+const measuredBytes = ref(0)
+const manualUsedBytes = ref(0)
+const manualBaseBytes = ref(0)
+const calibrationEnabled = ref(false)
+const calibrationInput = ref('')
+const calibrationInputTouched = ref(false)
 
+const GB_BYTES = 1073741824
 
 // 解析流量字符串为字节数
 function parseTrafficValue(str) {
@@ -47,24 +56,42 @@ function formatBytes(bytes) {
   return parseFloat((bytes / Math.pow(k, i)).toFixed(2)) + ' ' + sizes[i]
 }
 
+const limitBytes = computed(() => {
+  const gb = parseFloat(limitValue.value)
+  return Number.isFinite(gb) && gb > 0 ? gb * GB_BYTES : 0
+})
+
+const remainingBytes = computed(() => {
+  if (!limitEnabled.value || limitBytes.value <= 0) return null
+  return Math.max(0, limitBytes.value - totalBytes.value)
+})
+
+const calibrationActive = computed(() => calibrationEnabled.value || manualUsedBytes.value > 0 || manualBaseBytes.value > 0)
+
 // 计算使用百分比
 const usagePercent = computed(() => {
-  if (!limitEnabled.value || !limitValue.value) return 0
-  const limitBytes = parseFloat(limitValue.value) * 1073741824
-  return Math.min(100, (totalBytes.value / limitBytes) * 100)
+  if (!limitEnabled.value || limitBytes.value <= 0) return 0
+  return Math.min(100, (totalBytes.value / limitBytes.value) * 100)
 })
 
 // 获取流量数据
 async function fetchTrafficData() {
   try {
     const data = await getTrafficTotal()
-    // 解析流量数据
-    uploadBytes.value = parseTrafficValue(data.tx)
-    downloadBytes.value = parseTrafficValue(data.rx)
-    totalBytes.value = parseTrafficValue(data.total)
+    // 解析流量数据；后端已应用手动校准，优先使用数值字段
+    uploadBytes.value = Number.isFinite(Number(data.tx_bytes)) ? Number(data.tx_bytes) : parseTrafficValue(data.tx)
+    downloadBytes.value = Number.isFinite(Number(data.rx_bytes)) ? Number(data.rx_bytes) : parseTrafficValue(data.rx)
+    totalBytes.value = Number.isFinite(Number(data.used_bytes)) ? Number(data.used_bytes) : parseTrafficValue(data.total)
+    measuredBytes.value = Number.isFinite(Number(data.measured_bytes)) ? Number(data.measured_bytes) : parseTrafficValue(data.total)
+    manualUsedBytes.value = Number(data.manual_used_bytes) || 0
+    manualBaseBytes.value = Number(data.manual_base_bytes) || 0
+    calibrationEnabled.value = Number(data.calibrated) === 1
     cumUploadBytes.value = parseTrafficValue(data.cum_tx)
     cumDownloadBytes.value = parseTrafficValue(data.cum_rx)
     cumTotalBytes.value = parseTrafficValue(data.cum_total)
+    if (!calibrationInputTouched.value) {
+      calibrationInput.value = (totalBytes.value / GB_BYTES).toFixed(2)
+    }
   } catch (error) {
     console.error('获取流量数据失败:', error)
   }
@@ -74,14 +101,17 @@ async function fetchTrafficData() {
 async function fetchConfig() {
   try {
     const config = await getTrafficConfig()
-    if (config.switch === 1) {
-      limitEnabled.value = true
-      limitValue.value = (config.much / 1073741824).toFixed(2)
-    } else {
-      limitEnabled.value = false
-    }
+    limitEnabled.value = config.switch === 1
+    limitValue.value = config.much > 0 ? (config.much / GB_BYTES).toFixed(2) : ''
     resetEnabled.value = config.reset_enabled === 1
     resetDay.value = config.reset_day || 1
+    manualUsedBytes.value = Number(config.manual_used_bytes) || 0
+    manualBaseBytes.value = Number(config.manual_base_bytes) || 0
+    calibrationEnabled.value = Number(config.calibrated) === 1
+    if (!calibrationInputTouched.value) {
+      const baseUsed = calibrationEnabled.value ? manualUsedBytes.value : totalBytes.value
+      calibrationInput.value = (baseUsed / GB_BYTES).toFixed(2)
+    }
   } catch (error) {
     console.error('获取配置失败:', error)
   }
@@ -109,6 +139,55 @@ async function saveConfig() {
   }
 }
 
+// 保存当前已用流量校准值
+async function saveCalibration() {
+  const usedGB = parseFloat(calibrationInput.value)
+  if (!Number.isFinite(usedGB) || usedGB < 0) {
+    error(t('traffic.enterValidUsed'))
+    return
+  }
+
+  savingCalibration.value = true
+  try {
+    await setTrafficLimit(
+      limitEnabled.value,
+      parseFloat(limitValue.value) || 0,
+      resetEnabled.value,
+      resetDay.value,
+      { manualUsedBytes: Math.round(usedGB * GB_BYTES) }
+    )
+    calibrationInputTouched.value = false
+    success(t('traffic.calibrationSaved'))
+    await Promise.all([fetchTrafficData(), fetchConfig()])
+  } catch (err) {
+    error(t('traffic.calibrationFailed') + ': ' + err.message)
+  } finally {
+    savingCalibration.value = false
+  }
+}
+
+// 清除手动校准，恢复设备实测流量
+async function clearCalibration() {
+  if (!await confirm({ title: t('traffic.calibrationClear'), message: t('traffic.confirmClearCalibration'), danger: true })) return
+  savingCalibration.value = true
+  try {
+    await setTrafficLimit(
+      limitEnabled.value,
+      parseFloat(limitValue.value) || 0,
+      resetEnabled.value,
+      resetDay.value,
+      { clearCalibration: true }
+    )
+    calibrationInputTouched.value = false
+    success(t('traffic.calibrationCleared'))
+    await Promise.all([fetchTrafficData(), fetchConfig()])
+  } catch (err) {
+    error(t('traffic.calibrationFailed') + ': ' + err.message)
+  } finally {
+    savingCalibration.value = false
+  }
+}
+
 // 清除统计
 async function handleClear() {
   if (!await confirm({ title: t('traffic.clearStats'), message: t('traffic.confirmClear'), danger: true })) return
@@ -118,6 +197,12 @@ async function handleClear() {
     uploadBytes.value = 0
     downloadBytes.value = 0
     totalBytes.value = 0
+    measuredBytes.value = 0
+    manualUsedBytes.value = 0
+    manualBaseBytes.value = 0
+    calibrationEnabled.value = false
+    calibrationInput.value = '0.00'
+    calibrationInputTouched.value = false
     success(t('traffic.dataCleared'))
   } catch (err) {
     error(t('traffic.clearFailed') + ': ' + err.message)
@@ -191,13 +276,13 @@ onUnmounted(() => {
               <i class="fas fa-chart-pie text-white text-lg"></i>
             </div>
             <div>
-              <p class="text-slate-500 dark:text-white/50 text-sm">{{ t('traffic.totalTraffic') }}</p>
+              <p class="text-slate-500 dark:text-white/50 text-sm">{{ t('traffic.usedTraffic') }}</p>
               <p class="text-slate-900 dark:text-white font-bold text-2xl">{{ formatBytes(totalBytes) }}</p>
             </div>
           </div>
           <div class="flex items-center text-green-600 dark:text-green-400 text-sm">
-            <i class="fas fa-clock mr-1"></i>
-            <span>{{ resetEnabled ? t('traffic.monthlyTotal') : t('traffic.allTime') }}</span>
+            <i :class="calibrationActive ? 'fas fa-user-pen mr-1' : 'fas fa-clock mr-1'"></i>
+            <span>{{ calibrationActive ? t('traffic.calibratedUsed') : (resetEnabled ? t('traffic.monthlyTotal') : t('traffic.allTime')) }}</span>
           </div>
         </div>
       </div>
@@ -229,9 +314,12 @@ onUnmounted(() => {
           <i class="fas fa-gauge-high text-green-400 mr-2"></i>
           {{ t('traffic.usageProgress') }}
         </h3>
-        <div class="flex items-center space-x-2">
+        <div class="flex flex-wrap items-center justify-end gap-x-3 gap-y-1">
+          <span class="text-slate-500 dark:text-white/50 text-sm">
+            {{ t('traffic.usedTraffic') }}：<b class="text-slate-900 dark:text-white">{{ formatBytes(totalBytes) }}</b>
+          </span>
           <span class="text-slate-500 dark:text-white/50 text-sm">{{ t('traffic.limit') }}:</span>
-          <span class="text-slate-900 dark:text-white font-medium">{{ limitEnabled ? limitValue + ' GB' : t('traffic.notSet') }}</span>
+          <span class="text-slate-900 dark:text-white font-medium">{{ limitEnabled && limitValue ? limitValue + ' GB' : t('traffic.notSet') }}</span>
         </div>
       </div>
       
@@ -261,9 +349,78 @@ onUnmounted(() => {
         </div>
         <div class="p-3 bg-slate-100 dark:bg-white/5 rounded-xl">
           <div class="text-orange-600 dark:text-orange-400 text-xs mb-1">{{ t('traffic.remaining') }}</div>
-          <div class="text-slate-900 dark:text-white font-semibold">{{ limitEnabled ? formatBytes(Math.max(0, parseFloat(limitValue) * 1073741824 - totalBytes)) : '∞' }}</div>
+          <div class="text-slate-900 dark:text-white font-semibold">{{ remainingBytes === null ? '∞' : formatBytes(remainingBytes) }}</div>
         </div>
       </div>
+    </div>
+
+    <!-- 已用流量校准 -->
+    <div class="rounded-2xl bg-white/95 dark:bg-white/5 backdrop-blur border border-cyan-200/70 dark:border-cyan-400/20 p-6 shadow-lg shadow-cyan-200/30 dark:shadow-black/20">
+      <div class="flex flex-col lg:flex-row lg:items-center lg:justify-between gap-4 mb-5">
+        <div>
+          <h3 class="text-slate-900 dark:text-white font-semibold flex items-center">
+            <i class="fas fa-user-pen text-cyan-500 mr-2"></i>
+            {{ t('traffic.calibrationTitle') }}
+          </h3>
+          <p class="text-slate-500 dark:text-white/55 text-sm mt-1">{{ t('traffic.calibrationDesc') }}</p>
+        </div>
+        <span v-if="calibrationActive" class="inline-flex items-center px-3 py-1.5 rounded-full bg-cyan-500/15 text-cyan-700 dark:text-cyan-300 text-xs font-medium w-fit">
+          <i class="fas fa-circle-check mr-1.5"></i>{{ t('traffic.calibrationActive') }}
+        </span>
+      </div>
+
+      <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 items-end">
+        <div class="lg:col-span-4">
+          <label class="block text-slate-600 dark:text-white/60 text-sm mb-2">{{ t('traffic.calibrationValue') }}</label>
+          <div class="flex items-center space-x-3">
+            <input
+              type="number"
+              min="0"
+              step="0.01"
+              inputmode="decimal"
+              v-model="calibrationInput"
+              @input="calibrationInputTouched = true"
+              :placeholder="t('traffic.calibrationPlaceholder')"
+              class="flex-1 px-4 py-3 bg-slate-100 dark:bg-white/10 border border-slate-300 dark:border-white/20 rounded-xl text-slate-900 dark:text-white placeholder-slate-400 dark:placeholder-white/30 focus:border-cyan-400 focus:ring-2 focus:ring-cyan-400/20 transition-all"
+            >
+            <span class="text-slate-600 dark:text-white/60 font-medium">GB</span>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4 grid grid-cols-2 gap-3">
+          <div class="p-3 rounded-xl bg-slate-100 dark:bg-white/5">
+            <div class="text-slate-500 dark:text-white/45 text-xs mb-1">{{ t('traffic.deviceMeasured') }}</div>
+            <div class="text-slate-900 dark:text-white font-semibold text-sm">{{ formatBytes(measuredBytes) }}</div>
+          </div>
+          <div class="p-3 rounded-xl bg-slate-100 dark:bg-white/5">
+            <div class="text-slate-500 dark:text-white/45 text-xs mb-1">{{ t('traffic.calibrationBase') }}</div>
+            <div class="text-slate-900 dark:text-white font-semibold text-sm">{{ formatBytes(manualBaseBytes) }}</div>
+          </div>
+        </div>
+
+        <div class="lg:col-span-4 flex flex-col sm:flex-row gap-3">
+          <button
+            @click="saveCalibration"
+            :disabled="savingCalibration"
+            class="flex-1 py-3 bg-gradient-to-r from-cyan-500 to-blue-500 text-white font-medium rounded-xl hover:shadow-lg hover:shadow-cyan-500/30 transition-all disabled:opacity-50"
+          >
+            <i :class="savingCalibration ? 'fas fa-spinner animate-spin' : 'fas fa-check'" class="mr-2"></i>
+            {{ savingCalibration ? t('traffic.saving') : t('traffic.calibrationSave') }}
+          </button>
+          <button
+            @click="clearCalibration"
+            :disabled="savingCalibration || !calibrationActive"
+            class="flex-1 py-3 bg-slate-200 dark:bg-white/10 text-slate-700 dark:text-white/85 font-medium rounded-xl hover:bg-slate-300 dark:hover:bg-white/20 transition-all disabled:opacity-40"
+          >
+            <i class="fas fa-eraser mr-2"></i>
+            {{ t('traffic.calibrationClear') }}
+          </button>
+        </div>
+      </div>
+
+      <p class="text-slate-500 dark:text-white/45 text-xs mt-4 leading-relaxed">
+        <i class="fas fa-circle-info mr-1"></i>{{ t('traffic.calibrationHint') }}
+      </p>
     </div>
 
     <!-- 流量限制设置 -->

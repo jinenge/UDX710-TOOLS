@@ -153,18 +153,25 @@ export async function getTrafficConfig() {
   return request('/api/get/set')
 }
 
-// 设置流量限制
-export async function setTrafficLimit(enabled, limitGB, resetEnabled = false, resetDay = 1) {
+// 设置流量限制；options.manualUsedBytes 用于校准当前已用流量，options.clearCalibration 清除校准
+export async function setTrafficLimit(enabled, limitGB, resetEnabled = false, resetDay = 1, options = {}) {
   const switchValue = enabled ? 1 : 0
-  const muchValue = Math.round(limitGB * 1073741824) // GB转字节
+  const muchValue = Math.round((Number(limitGB) || 0) * 1073741824) // GB转字节
+  const payload = {
+    switch: switchValue,
+    much: muchValue,
+    reset_enabled: resetEnabled ? 1 : 0,
+    reset_day: parseInt(resetDay) || 1
+  }
+  if (Number.isFinite(options.manualUsedBytes)) {
+    payload.manual_used_bytes = Math.max(0, Math.round(options.manualUsedBytes))
+  }
+  if (options.clearCalibration) {
+    payload.clear_calibration = 1
+  }
   return request('/api/set/total', {
     method: 'POST',
-    body: JSON.stringify({
-      switch: switchValue,
-      much: muchValue,
-      reset_enabled: resetEnabled ? 1 : 0,
-      reset_day: parseInt(resetDay) || 1
-    })
+    body: JSON.stringify(payload)
   })
 }
 

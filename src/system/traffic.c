@@ -32,6 +32,8 @@ typedef struct {
     int reset_day;
     long long rx_offset;
     long long tx_offset;
+    long long manual_used;
+    long long manual_base;
     int last_reset_period;
 } TrafficConfig;
 
@@ -44,6 +46,8 @@ static TrafficConfig read_traffic_config(void) {
     config.reset_day = config_get_int("traffic_reset_day", 1);
     config.rx_offset = config_get_ll("traffic_rx_offset", 0);
     config.tx_offset = config_get_ll("traffic_tx_offset", 0);
+    config.manual_used = config_get_ll("traffic_manual_used", 0);
+    config.manual_base = config_get_ll("traffic_manual_base", 0);
     config.last_reset_period = config_get_int("traffic_last_reset_period", 0);
     return config;
 }
@@ -56,6 +60,8 @@ static void save_traffic_config(TrafficConfig *config) {
     config_set_int("traffic_reset_day", config->reset_day);
     config_set_ll("traffic_rx_offset", config->rx_offset);
     config_set_ll("traffic_tx_offset", config->tx_offset);
+    config_set_ll("traffic_manual_used", config->manual_used);
+    config_set_ll("traffic_manual_base", config->manual_base);
     config_set_int("traffic_last_reset_period", config->last_reset_period);
 }
 
@@ -87,6 +93,68 @@ static void format_bytes(long long bytes, char *buf, size_t size) {
         idx++;
     }
     snprintf(buf, size, "%.3f %s", value, units[idx]);
+}
+
+/* 计算当前计费周期内的设备实测流量 */
+static void get_cycle_traffic(const TrafficConfig *config,
+                              long long raw_rx, long long raw_tx,
+                              long long *cycle_rx, long long *cycle_tx) {
+    if (config->reset_enabled) {
+        *cycle_rx = raw_rx >= config->rx_offset ? raw_rx - config->rx_offset : raw_rx;
+        *cycle_tx = raw_tx >= config->tx_offset ? raw_tx - config->tx_offset : raw_tx;
+    } else {
+        *cycle_rx = raw_rx;
+        *cycle_tx = raw_tx;
+    }
+}
+
+/*
+ * 手动校准：
+ * manual_used 是保存校准时用户填写的当前已用流量；
+ * manual_base 是保存校准时的设备周期实测流量。
+ * 之后设备新增流量按增量继续累加，避免把校准值写死。
+ */
+static long long apply_manual_calibration(long long cycle_total,
+                                          const TrafficConfig *config) {
+    if (config->manual_used > 0 || config->manual_base > 0) {
+        long long calibrated = config->manual_used + (cycle_total - config->manual_base);
+        return calibrated < 0 ? 0 : calibrated;
+    }
+    return cycle_total;
+}
+
+/* 将校准后的总流量按设备上传/下载比例拆分，保证卡片合计一致 */
+static void apply_calibration_split(long long cycle_rx, long long cycle_tx,
+                                    const TrafficConfig *config,
+                                    long long *used_rx, long long *used_tx) {
+    long long cycle_total = cycle_rx + cycle_tx;
+    long long used_total = apply_manual_calibration(cycle_total, config);
+
+    if (cycle_total <= 0) {
+        *used_rx = used_total;
+        *used_tx = 0;
+        return;
+    }
+
+    if (used_total == cycle_total) {
+        *used_rx = cycle_rx;
+        *used_tx = cycle_tx;
+        return;
+    }
+
+    if (used_total < cycle_total) {
+        double ratio = (double)used_total / (double)cycle_total;
+        *used_rx = (long long)((double)cycle_rx * ratio);
+        if (*used_rx > used_total) *used_rx = used_total;
+        *used_tx = used_total - *used_rx;
+        return;
+    }
+
+    long long delta = used_total - cycle_total;
+    long long add_rx = (long long)((double)delta * (double)cycle_rx / (double)cycle_total);
+    if (add_rx > delta) add_rx = delta;
+    *used_rx = cycle_rx + add_rx;
+    *used_tx = cycle_tx + (delta - add_rx);
 }
 
 
@@ -138,6 +206,8 @@ static void check_and_apply_auto_reset(TrafficConfig *config) {
 
         config->rx_offset = current_rx;
         config->tx_offset = current_tx;
+        config->manual_used = 0;
+        config->manual_base = 0;
         config->last_reset_period = current_period;
 
         save_traffic_config(config);
@@ -166,13 +236,10 @@ static void *flow_control_thread_func(void *arg) {
         long long rx, tx;
         get_traffic_from_vnstat(&rx, &tx);
 
-        long long usage_rx = rx;
-        long long usage_tx = tx;
-
-        if (config.reset_enabled) {
-            usage_rx = rx >= config.rx_offset ? rx - config.rx_offset : rx;
-            usage_tx = tx >= config.tx_offset ? tx - config.tx_offset : tx;
-        }
+        long long cycle_rx, cycle_tx;
+        long long usage_rx, usage_tx;
+        get_cycle_traffic(&config, rx, tx, &cycle_rx, &cycle_tx);
+        apply_calibration_split(cycle_rx, cycle_tx, &config, &usage_rx, &usage_tx);
 
         long long total = usage_rx + usage_tx;
 
@@ -230,15 +297,17 @@ void handle_get_traffic_total(struct mg_connection *c, struct mg_http_message *h
     long long cum_tx = tx;
     long long cum_total = rx + tx;
 
-    long long usage_rx = rx;
-    long long usage_tx = tx;
+    long long cycle_rx, cycle_tx;
+    long long usage_rx, usage_tx;
+    get_cycle_traffic(&config, rx, tx, &cycle_rx, &cycle_tx);
+    apply_calibration_split(cycle_rx, cycle_tx, &config, &usage_rx, &usage_tx);
 
-    if (config.reset_enabled) {
-        usage_rx = rx >= config.rx_offset ? rx - config.rx_offset : rx;
-        usage_tx = tx >= config.tx_offset ? tx - config.tx_offset : tx;
-    }
-
+    long long cycle_total = cycle_rx + cycle_tx;
     long long usage_total = usage_rx + usage_tx;
+    long long remaining_bytes = (config.switch_on && config.much > 0)
+        ? (config.much > usage_total ? config.much - usage_total : 0)
+        : -1;
+    int calibrated = (config.manual_used > 0 || config.manual_base > 0) ? 1 : 0;
 
     char rx_str[32], tx_str[32], total_str[32];
     char cum_rx_str[32], cum_tx_str[32], cum_total_str[32];
@@ -256,9 +325,22 @@ void handle_get_traffic_total(struct mg_connection *c, struct mg_http_message *h
     json_add_str(j, "rx", rx_str);
     json_add_str(j, "tx", tx_str);
     json_add_str(j, "total", total_str);
+    json_add_long(j, "rx_bytes", usage_rx);
+    json_add_long(j, "tx_bytes", usage_tx);
     json_add_str(j, "cum_rx", cum_rx_str);
     json_add_str(j, "cum_tx", cum_tx_str);
     json_add_str(j, "cum_total", cum_total_str);
+    json_add_long(j, "used_bytes", usage_total);
+    json_add_long(j, "measured_bytes", cycle_total);
+    json_add_long(j, "raw_total_bytes", cum_total);
+    json_add_long(j, "limit_bytes", config.much);
+    json_add_long(j, "remaining_bytes", remaining_bytes);
+    json_add_long(j, "manual_used_bytes", config.manual_used);
+    json_add_long(j, "manual_base_bytes", config.manual_base);
+    json_add_int(j, "limit_enabled", config.switch_on);
+    json_add_int(j, "reset_enabled", config.reset_enabled);
+    json_add_int(j, "reset_day", config.reset_day);
+    json_add_int(j, "calibrated", calibrated);
     json_obj_close(j);
     HTTP_OK_FREE(c, json_finish(j));
 }
@@ -275,6 +357,9 @@ void handle_get_traffic_config(struct mg_connection *c, struct mg_http_message *
     json_add_int(j, "switch", config.switch_on);
     json_add_int(j, "reset_enabled", config.reset_enabled);
     json_add_int(j, "reset_day", config.reset_day);
+    json_add_long(j, "manual_used_bytes", config.manual_used);
+    json_add_long(j, "manual_base_bytes", config.manual_base);
+    json_add_int(j, "calibrated", (config.manual_used > 0 || config.manual_base > 0) ? 1 : 0);
     json_obj_close(j);
     HTTP_OK_FREE(c, json_finish(j));
 }
@@ -289,6 +374,8 @@ void handle_set_traffic_limit(struct mg_connection *c, struct mg_http_message *h
 
     long reset_enabled_val = mg_json_get_long(hm->body, "$.reset_enabled", -1);
     long reset_day_val = mg_json_get_long(hm->body, "$.reset_day", -1);
+    long long manual_used_bytes = mg_json_get_long(hm->body, "$.manual_used_bytes", -1);
+    long clear_calibration_val = mg_json_get_long(hm->body, "$.clear_calibration", 0);
 
     /* 如果没有参数，清除统计 */
     if (switch_val < 0 || much_val < 0) {
@@ -299,6 +386,8 @@ void handle_set_traffic_limit(struct mg_connection *c, struct mg_http_message *h
         TrafficConfig config = read_traffic_config();
         config.rx_offset = 0;
         config.tx_offset = 0;
+        config.manual_used = 0;
+        config.manual_base = 0;
         config.last_reset_period = 0;
         save_traffic_config(&config);
 
@@ -323,9 +412,22 @@ void handle_set_traffic_limit(struct mg_connection *c, struct mg_http_message *h
         config.reset_day = (int)reset_day_val;
     }
 
-    save_traffic_config(&config);
-    // recalculate if we enabled reset
+    // 先处理周期切换，再记录本次校准基准，避免跨周期基准错误。
     check_and_apply_auto_reset(&config);
+
+    if (clear_calibration_val == 1) {
+        config.manual_used = 0;
+        config.manual_base = 0;
+    } else if (manual_used_bytes >= 0) {
+        long long raw_rx = 0, raw_tx = 0;
+        long long cycle_rx = 0, cycle_tx = 0;
+        get_traffic_from_vnstat(&raw_rx, &raw_tx);
+        get_cycle_traffic(&config, raw_rx, raw_tx, &cycle_rx, &cycle_tx);
+        config.manual_used = manual_used_bytes > 0 ? manual_used_bytes : 0;
+        config.manual_base = cycle_rx + cycle_tx;
+    }
+
+    save_traffic_config(&config);
 
     if (config.switch_on == 0) {
         /* 关闭流量控制时，立即关闭飞行模式恢复网络 */
